@@ -1,0 +1,301 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+import { useSupabase } from '@/lib/hooks/useSupabase';
+import {
+  Search,
+  Filter,
+  Loader2,
+  FileText,
+  Download,
+  ChevronLeft,
+  ChevronRight,
+  MapPin,
+  User,
+} from 'lucide-react';
+import Link from 'next/link';
+import { DEMANDA_STATUS_CONFIG, type DemandaStatus } from '@/lib/types';
+
+interface DemandaRow {
+  id: string;
+  numero_sequencial: number;
+  status: DemandaStatus;
+  descricao: string;
+  data_criacao: string;
+  categoria: { nome: string; icone: string } | null;
+  cidadao: { nome: string; bairro: string; rua: string } | null;
+  assessor: { nome: string } | null;
+}
+
+const PER_PAGE = 20;
+
+export default function DemandasPage() {
+  const [demandas, setDemandas] = useState<DemandaRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [showFilters, setShowFilters] = useState(false);
+
+  // Filters
+  const [filterStatus, setFilterStatus] = useState('');
+  const [filterSearch, setFilterSearch] = useState('');
+  const [filterDateStart, setFilterDateStart] = useState('');
+  const [filterDateEnd, setFilterDateEnd] = useState('');
+
+  const supabase = useSupabase();
+
+  const loadDemandas = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data: userData } = await supabase
+        .from('usuarios')
+        .select('gabinete_id')
+        .eq('id', user.id)
+        .single();
+
+      if (!userData?.gabinete_id) return;
+
+      let query = supabase
+        .from('demandas')
+        .select(
+          'id, numero_sequencial, status, descricao, data_criacao, categoria:categorias_demanda(nome, icone), cidadao:cidadaos(nome, bairro, rua), assessor:usuarios!demandas_assessor_id_fkey(nome)',
+          { count: 'exact' }
+        )
+        .eq('gabinete_id', userData.gabinete_id)
+        .order('data_criacao', { ascending: false });
+
+      if (filterStatus) query = query.eq('status', filterStatus);
+      if (filterDateStart) query = query.gte('data_criacao', filterDateStart);
+      if (filterDateEnd) query = query.lte('data_criacao', `${filterDateEnd}T23:59:59`);
+
+      const from = (page - 1) * PER_PAGE;
+      query = query.range(from, from + PER_PAGE - 1);
+
+      const { data, count } = await query;
+      
+      let filtered = (data as unknown as DemandaRow[]) || [];
+      
+      if (filterSearch) {
+        const term = filterSearch.toLowerCase();
+        filtered = filtered.filter(
+          (d) =>
+            d.cidadao?.nome.toLowerCase().includes(term) ||
+            d.cidadao?.bairro.toLowerCase().includes(term) ||
+            d.descricao.toLowerCase().includes(term) ||
+            d.numero_sequencial.toString().includes(term)
+        );
+      }
+
+      setDemandas(filtered);
+      setTotal(count || 0);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [supabase, page, filterStatus, filterDateStart, filterDateEnd, filterSearch]);
+
+  useEffect(() => {
+    loadDemandas();
+  }, [loadDemandas]);
+
+  const totalPages = Math.ceil(total / PER_PAGE);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-fade-in">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-bold" style={{ color: '#0F172A' }}>
+            Demandas
+          </h1>
+          <p className="mt-1 text-sm" style={{ color: '#64748B' }}>
+            {total} demanda{total !== 1 ? 's' : ''} no gabinete
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setShowFilters(!showFilters)}
+            className={`dp-btn ${showFilters ? 'dp-btn-primary' : 'dp-btn-outline'} dp-btn-sm`}
+          >
+            <Filter className="w-4 h-4" /> Filtros
+          </button>
+          <button className="dp-btn dp-btn-outline dp-btn-sm">
+            <Download className="w-4 h-4" /> Exportar
+          </button>
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="relative animate-fade-in">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: '#94A3B8' }} />
+        <input
+          type="text"
+          placeholder="Buscar por cidadão, bairro, descrição ou nº..."
+          value={filterSearch}
+          onChange={(e) => { setFilterSearch(e.target.value); setPage(1); }}
+          className="dp-input pl-10"
+        />
+      </div>
+
+      {/* Filters */}
+      {showFilters && (
+        <div className="dp-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 animate-fade-in">
+          <div>
+            <label className="dp-label">Status</label>
+            <select value={filterStatus}
+              onChange={(e) => { setFilterStatus(e.target.value); setPage(1); }}
+              className="dp-input dp-select">
+              <option value="">Todos</option>
+              <option value="em_aberto">Em Aberto</option>
+              <option value="encaminhado_prefeitura">Encaminhado à Prefeitura</option>
+              <option value="em_andamento">Em Andamento</option>
+              <option value="concluido">Concluído</option>
+              <option value="arquivado">Arquivado</option>
+            </select>
+          </div>
+          <div>
+            <label className="dp-label">Data início</label>
+            <input type="date" value={filterDateStart}
+              onChange={(e) => { setFilterDateStart(e.target.value); setPage(1); }}
+              className="dp-input" />
+          </div>
+          <div>
+            <label className="dp-label">Data fim</label>
+            <input type="date" value={filterDateEnd}
+              onChange={(e) => { setFilterDateEnd(e.target.value); setPage(1); }}
+              className="dp-input" />
+          </div>
+        </div>
+      )}
+
+      {/* Table */}
+      <div className="dp-card overflow-hidden animate-fade-in-up">
+        {loading ? (
+          <div className="p-12 text-center">
+            <Loader2 className="w-8 h-8 mx-auto animate-spin" style={{ color: '#94A3B8' }} />
+          </div>
+        ) : demandas.length === 0 ? (
+          <div className="p-12 text-center">
+            <FileText className="w-12 h-12 mx-auto mb-3" style={{ color: '#CBD5E1' }} />
+            <p className="text-sm" style={{ color: '#64748B' }}>
+              Nenhuma demanda encontrada.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="dp-table">
+                <thead>
+                  <tr>
+                    <th>Nº</th>
+                    <th>Categoria</th>
+                    <th>Cidadão</th>
+                    <th>Assessor</th>
+                    <th>Data</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {demandas.map((d) => {
+                    const cfg = DEMANDA_STATUS_CONFIG[d.status];
+                    return (
+                      <tr key={d.id} className="cursor-pointer"
+                        onClick={() => window.location.href = `/admin/demandas/${d.id}`}>
+                        <td className="font-mono font-semibold" style={{ color: '#64748B' }}>
+                          #{d.numero_sequencial}
+                        </td>
+                        <td className="font-medium">{d.categoria?.nome}</td>
+                        <td>
+                          <div>
+                            <p className="text-sm">{d.cidadao?.nome}</p>
+                            <p className="text-xs flex items-center gap-1" style={{ color: '#94A3B8' }}>
+                              <MapPin className="w-3 h-3" />
+                              {d.cidadao?.bairro}
+                            </p>
+                          </div>
+                        </td>
+                        <td style={{ color: '#64748B' }}>{d.assessor?.nome}</td>
+                        <td style={{ color: '#64748B' }}>
+                          {new Date(d.data_criacao).toLocaleDateString('pt-BR')}
+                        </td>
+                        <td>
+                          <span className="dp-badge"
+                            style={{ background: cfg.bgColor, color: cfg.textColor }}>
+                            {cfg.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="md:hidden space-y-2 p-3">
+              {demandas.map((d) => {
+                const cfg = DEMANDA_STATUS_CONFIG[d.status];
+                return (
+                  <Link key={d.id} href={`/admin/demandas/${d.id}`}
+                    className="block p-3 rounded-lg border transition-colors hover:bg-gray-50"
+                    style={{ borderColor: '#E2E8F0' }}>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-semibold" style={{ color: '#94A3B8' }}>
+                          #{d.numero_sequencial}
+                        </span>
+                        <span className="text-sm font-medium" style={{ color: '#0F172A' }}>
+                          {d.categoria?.nome}
+                        </span>
+                      </div>
+                      <span className="dp-badge"
+                        style={{ background: cfg.bgColor, color: cfg.textColor }}>
+                        {cfg.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs" style={{ color: '#64748B' }}>
+                      <span className="flex items-center gap-1">
+                        <User className="w-3 h-3" /> {d.cidadao?.nome}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <MapPin className="w-3 h-3" /> {d.cidadao?.bairro}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-4">
+          <button
+            onClick={() => setPage(Math.max(1, page - 1))}
+            disabled={page === 1}
+            className="dp-btn dp-btn-outline dp-btn-sm"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-sm" style={{ color: '#64748B' }}>
+            Página {page} de {totalPages}
+          </span>
+          <button
+            onClick={() => setPage(Math.min(totalPages, page + 1))}
+            disabled={page === totalPages}
+            className="dp-btn dp-btn-outline dp-btn-sm"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
