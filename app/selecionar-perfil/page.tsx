@@ -9,13 +9,27 @@ import {
   ClipboardList,
   Loader2,
   LogOut,
+  Building2,
 } from 'lucide-react';
+
+interface ProfileCard {
+  id: string;
+  icon: React.ElementType;
+  label: string;
+  description: string;
+  href: string;
+  gradient: string;
+  glowColor: string;
+  borderHover: string;
+  shadowHover: string;
+}
 
 export default function SelecionarPerfilPage() {
   const router = useRouter();
   const supabase = useSupabase();
   const [nomeUsuario, setNomeUsuario] = useState('');
   const [role, setRole] = useState('');
+  const [podeRegistrarDemandas, setPodeRegistrarDemandas] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -31,18 +45,36 @@ export default function SelecionarPerfilPage() {
 
         const { data: userData } = await supabase
           .from('usuarios')
-          .select('nome, role, pode_registrar_demandas')
+          .select('nome, role, pode_registrar_demandas, status_cadastro')
           .eq('id', user.id)
           .single();
 
-        if (!userData || !userData.pode_registrar_demandas) {
-          // User shouldn't be here — redirect to their default
-          router.push('/');
+        if (!userData) {
+          router.push('/login');
+          return;
+        }
+
+        // Pending users cannot be here
+        if (userData.status_cadastro === 'pendente') {
+          router.replace('/aguardando-aprovacao');
+          return;
+        }
+
+        // Pure assessor externo: go directly, no selection needed
+        if (userData.role === 'assessor' && !userData.pode_registrar_demandas) {
+          router.replace('/assessor');
+          return;
+        }
+
+        // Master: goes directly to panel
+        if (userData.role === 'master') {
+          router.replace('/master/painel');
           return;
         }
 
         setNomeUsuario(userData.nome);
         setRole(userData.role);
+        setPodeRegistrarDemandas(userData.pode_registrar_demandas ?? false);
       } catch {
         router.push('/login');
       } finally {
@@ -60,12 +92,75 @@ export default function SelecionarPerfilPage() {
 
   const firstName = nomeUsuario.split(' ')[0] || '';
 
-  const adminLabel =
-    role === 'admin_principal' ? 'Painel do Gabinete' : 'Gerenciar Demandas';
-  const adminDescription =
+  // ─── Build profile cards based on role ───────────────────────────────────────
+  const cards: ProfileCard[] = [];
+
+  // "Registrar Demanda" card — shown for:
+  // - assessor interno (assessor + pode_registrar_demandas)
+  // - admin_principal (chefe de gabinete)
+  if (role === 'assessor' || role === 'admin_principal') {
+    cards.push({
+      id: 'card-registrar-demanda',
+      icon: FilePlus,
+      label: 'Registrar Demanda',
+      description: 'Abrir nova demanda para um cidadão',
+      href: '/assessor',
+      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
+      glowColor: 'rgba(245, 166, 35, 0.3)',
+      borderHover: 'rgba(245, 166, 35, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
+    });
+  }
+
+  // "Painel Interno" card — shown for:
+  // - assessor interno (has access to internal features)
+  // - admin_gestor
+  // - admin_principal
+  if (
+    (role === 'assessor' && podeRegistrarDemandas) ||
+    role === 'admin_gestor' ||
     role === 'admin_principal'
-      ? 'Dashboard, relatórios e gestão completa'
-      : 'Atualizar andamento e encaminhar demandas';
+  ) {
+    cards.push({
+      id: 'card-painel-interno',
+      icon: ClipboardList,
+      label: 'Painel Interno',
+      description: 'Visualizar demandas, relatórios e dados internos',
+      href: '/admin/dashboard',
+      gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
+      glowColor: 'rgba(59, 130, 246, 0.3)',
+      borderHover: 'rgba(59, 130, 246, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)',
+    });
+  }
+
+  // "Gestão do Gabinete" card — shown for:
+  // - admin_gestor
+  // - admin_principal (chefe de gabinete, label: Gestão)
+  if (role === 'admin_gestor' || role === 'admin_principal') {
+    cards.push({
+      id: 'card-gestao',
+      icon: role === 'admin_principal' ? Building2 : LayoutDashboard,
+      label: role === 'admin_principal' ? 'Gestão do Gabinete' : 'Gestão',
+      description:
+        role === 'admin_principal'
+          ? 'Dashboard completo, relatórios e configurações'
+          : 'Gerenciar demandas, relatórios e configurações',
+      href: '/admin/dashboard',
+      gradient: 'linear-gradient(135deg, #5B21B6, #8B5CF6)',
+      glowColor: 'rgba(139, 92, 246, 0.3)',
+      borderHover: 'rgba(139, 92, 246, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(139, 92, 246, 0.1)',
+    });
+  }
+
+  // Role label for subtitle
+  const roleSubtitles: Record<string, string> = {
+    admin_principal: 'Chefe de Gabinete',
+    admin_gestor: 'Gestor',
+    assessor: 'Assessor Interno',
+  };
+  const roleLabel = roleSubtitles[role] || '';
 
   if (loading) {
     return (
@@ -114,7 +209,7 @@ export default function SelecionarPerfilPage() {
         />
       </div>
 
-      <div className="w-full max-w-[520px] animate-fade-in-up relative z-10">
+      <div className="w-full max-w-[640px] animate-fade-in-up relative z-10">
         {/* Logo */}
         <div className="text-center mb-8">
           <div
@@ -130,126 +225,89 @@ export default function SelecionarPerfilPage() {
             DemandaPro
           </h1>
           <p className="text-sm mt-2" style={{ color: '#CBD5E1' }}>
-            Olá, <strong style={{ color: '#F5A623' }}>{firstName}</strong>! Como
-            deseja acessar o sistema?
+            Olá, <strong style={{ color: '#F5A623' }}>{firstName}</strong>!
+            {roleLabel && (
+              <span
+                className="ml-2 text-xs px-2 py-0.5 rounded-full font-medium"
+                style={{ background: 'rgba(255,255,255,0.1)', color: '#94A3B8' }}
+              >
+                {roleLabel}
+              </span>
+            )}
+          </p>
+          <p className="text-xs mt-1" style={{ color: '#64748B' }}>
+            Como deseja acessar o sistema?
           </p>
         </div>
 
         {/* Profile selection cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {/* Card: Painel do Gabinete */}
-          <button
-            id="btn-perfil-admin"
-            onClick={() => router.push('/admin/dashboard')}
-            className="group relative overflow-hidden rounded-2xl p-6 text-left transition-all duration-300 cursor-pointer"
-            style={{
-              background: 'rgba(255, 255, 255, 0.06)',
-              backdropFilter: 'blur(20px)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
-              e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.4)';
-              e.currentTarget.style.transform = 'translateY(-4px)';
-              e.currentTarget.style.boxShadow =
-                '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)';
-              e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow =
-                '0 8px 32px rgba(0, 0, 0, 0.2)';
-            }}
-          >
-            {/* Glow effect */}
-            <div
-              className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.15), transparent 70%)',
-              }}
-            />
-
-            <div className="relative z-10">
-              <div
-                className="w-14 h-14 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110"
+        <div
+          className={`grid gap-4 ${
+            cards.length === 1
+              ? 'grid-cols-1 max-w-sm mx-auto'
+              : cards.length === 2
+              ? 'grid-cols-1 sm:grid-cols-2'
+              : 'grid-cols-1 sm:grid-cols-3'
+          }`}
+        >
+          {cards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <button
+                key={card.id}
+                id={card.id}
+                onClick={() => router.push(card.href)}
+                className="group relative overflow-hidden rounded-2xl p-6 text-left transition-all duration-300 cursor-pointer"
                 style={{
-                  background: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
-                  boxShadow: '0 4px 14px rgba(59, 130, 246, 0.3)',
+                  background: 'rgba(255, 255, 255, 0.06)',
+                  backdropFilter: 'blur(20px)',
+                  border: '1px solid rgba(255, 255, 255, 0.1)',
+                  boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
+                  e.currentTarget.style.borderColor = card.borderHover;
+                  e.currentTarget.style.transform = 'translateY(-4px)';
+                  e.currentTarget.style.boxShadow = card.shadowHover;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)';
+                  e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
+                  e.currentTarget.style.transform = 'translateY(0)';
+                  e.currentTarget.style.boxShadow = '0 8px 32px rgba(0, 0, 0, 0.2)';
                 }}
               >
-                <LayoutDashboard className="w-7 h-7 text-white" />
-              </div>
-              <h2
-                className="text-lg font-bold mb-1"
-                style={{ color: '#F1F5F9' }}
-              >
-                {adminLabel}
-              </h2>
-              <p className="text-sm" style={{ color: '#94A3B8' }}>
-                {adminDescription}
-              </p>
-            </div>
-          </button>
+                {/* Glow effect */}
+                <div
+                  className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
+                  style={{
+                    background: `radial-gradient(circle at 50% 0%, ${card.glowColor}, transparent 70%)`,
+                  }}
+                />
 
-          {/* Card: Registrar Demanda */}
-          <button
-            id="btn-perfil-assessor"
-            onClick={() => router.push('/assessor')}
-            className="group relative overflow-hidden rounded-2xl p-6 text-left transition-all duration-300 cursor-pointer"
-            style={{
-              background: 'rgba(255, 255, 255, 0.06)',
-              backdropFilter: 'blur(20px)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
-              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.12)';
-              e.currentTarget.style.borderColor = 'rgba(245, 166, 35, 0.4)';
-              e.currentTarget.style.transform = 'translateY(-4px)';
-              e.currentTarget.style.boxShadow =
-                '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'rgba(255, 255, 255, 0.06)';
-              e.currentTarget.style.borderColor = 'rgba(255, 255, 255, 0.1)';
-              e.currentTarget.style.transform = 'translateY(0)';
-              e.currentTarget.style.boxShadow =
-                '0 8px 32px rgba(0, 0, 0, 0.2)';
-            }}
-          >
-            {/* Glow effect */}
-            <div
-              className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-500"
-              style={{
-                background:
-                  'radial-gradient(circle at 50% 0%, rgba(245, 166, 35, 0.15), transparent 70%)',
-              }}
-            />
-
-            <div className="relative z-10">
-              <div
-                className="w-14 h-14 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110"
-                style={{
-                  background: 'linear-gradient(135deg, #D48B10, #F5A623)',
-                  boxShadow: '0 4px 14px rgba(245, 166, 35, 0.3)',
-                }}
-              >
-                <FilePlus className="w-7 h-7 text-white" />
-              </div>
-              <h2
-                className="text-lg font-bold mb-1"
-                style={{ color: '#F1F5F9' }}
-              >
-                Registrar Demanda
-              </h2>
-              <p className="text-sm" style={{ color: '#94A3B8' }}>
-                Abrir nova demanda para um cidadão
-              </p>
-            </div>
-          </button>
+                <div className="relative z-10">
+                  <div
+                    className="w-14 h-14 rounded-xl flex items-center justify-center mb-4 transition-transform duration-300 group-hover:scale-110"
+                    style={{
+                      background: card.gradient,
+                      boxShadow: `0 4px 14px ${card.glowColor}`,
+                    }}
+                  >
+                    <Icon className="w-7 h-7 text-white" />
+                  </div>
+                  <h2
+                    className="text-lg font-bold mb-1"
+                    style={{ color: '#F1F5F9' }}
+                  >
+                    {card.label}
+                  </h2>
+                  <p className="text-sm" style={{ color: '#94A3B8' }}>
+                    {card.description}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
         </div>
 
         {/* Logout button */}

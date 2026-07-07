@@ -110,6 +110,8 @@ export interface Demanda {
   foto_url: string | null;
   status: DemandaStatus;
   pdf_url: string | null;
+  docx_url: string | null;
+  snapshot_oficio: SnapshotOficio | null;
   data_criacao: string;
   updated_at: string;
   // Relations
@@ -118,6 +120,40 @@ export interface Demanda {
   categoria?: CategoriaDemanda;
   gabinete?: Gabinete;
   historico?: HistoricoStatus[];
+}
+
+// ============================================
+// Parâmetros do Ofício
+// ============================================
+
+export interface OrgaoPrefeitura {
+  nome: string;    // Ex: "Superintendência de Desenvolvimento da Capital"
+  sigla: string;   // Ex: "SUDECAP"
+  setor?: string;  // Ex: "Diretoria de Manutenção"
+}
+
+export interface ParametrosOficio {
+  id: string;
+  gabinete_id: string;
+  email_minuta: string | null;
+  emails_copia: string[];
+  nome_vereador_oficio: string | null;
+  cargo_oficio: string;
+  orgaos_prefeitura: OrgaoPrefeitura[];
+  template_minuta: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Snapshot gravado em cada demanda (imutável após criação)
+export interface SnapshotOficio {
+  template_usado: string;
+  nome_vereador: string;
+  cargo: string;
+  partido: string;
+  orgao_destinatario: string;
+  email_enviado_para: string;
+  data_geracao: string;
 }
 
 export interface HistoricoStatus {

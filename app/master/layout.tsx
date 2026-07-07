@@ -14,6 +14,7 @@ import {
   X,
   FileText,
   ChevronRight,
+  ShieldCheck,
 } from 'lucide-react';
 
 const navItems = [
@@ -21,7 +22,9 @@ const navItems = [
   { href: '/master/camaras', label: 'Câmaras', icon: Landmark },
   { href: '/master/gabinetes', label: 'Gabinetes', icon: Building2 },
   { href: '/master/usuarios', label: 'Usuários', icon: Users },
+  { href: '/master/acessos', label: 'Acessos & Perfis', icon: ShieldCheck },
 ];
+
 
 export default function MasterLayout({
   children,

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import { formatCPF, formatCPFDisplay } from '@/lib/formatters';
-import { createUser, resetUserPassword } from '@/lib/actions';
+import { createAssessorPendente, resetUserPassword } from '@/lib/actions';
 import {
   Users,
   Plus,
@@ -24,8 +24,10 @@ interface AssessorRow {
   id: string;
   nome: string;
   cpf: string;
-  role: UserRole;
+  role: string;
   ativo: boolean;
+  status_cadastro: string;
+  pode_registrar_demandas: boolean;
   ultimo_login: string | null;
   created_at: string;
 }
@@ -43,7 +45,7 @@ export default function AssessoresPage() {
   // Form
   const [nome, setNome] = useState('');
   const [cpf, setCpf] = useState('');
-  const [createAsGestor, setCreateAsGestor] = useState(false);
+  const [assessorInterno, setAssessorInterno] = useState(false);
 
   const supabase = useSupabase();
 
@@ -63,7 +65,7 @@ export default function AssessoresPage() {
 
       const { data } = await supabase
         .from('usuarios')
-        .select('id, nome, cpf, role, ativo, ultimo_login, created_at')
+        .select('id, nome, cpf, role, ativo, status_cadastro, pode_registrar_demandas, ultimo_login, created_at')
         .eq('gabinete_id', userData.gabinete_id)
         .in('role', ['assessor', 'admin_gestor'])
         .order('created_at', { ascending: false });
@@ -111,14 +113,12 @@ export default function AssessoresPage() {
 
       if (!userData?.gabinete_id) throw new Error('Gabinete não encontrado');
 
-      const role = createAsGestor ? 'admin_gestor' : 'assessor';
-
-      // Use server action (won't log out the admin)
-      const result = await createUser({
+      // Create assessor with pending status — requires chief of staff approval
+      const result = await createAssessorPendente({
         nome: nome.trim(),
         cpfDigits,
-        role: role as 'admin_gestor' | 'assessor',
         gabineteId: userData.gabinete_id,
+        podeRegistrarDemandas: assessorInterno,
       });
 
       if (!result.success) {
@@ -162,7 +162,7 @@ export default function AssessoresPage() {
   const resetForm = () => {
     setNome('');
     setCpf('');
-    setCreateAsGestor(false);
+    setAssessorInterno(false);
     setCreatedInfo(null);
   };
 
@@ -244,13 +244,24 @@ export default function AssessoresPage() {
                     </td>
                     <td>
                       <span className={`dp-badge ${a.role === 'admin_gestor' ? 'dp-badge-encaminhado' : 'dp-badge-andamento'}`}>
-                        {USER_ROLE_LABELS[a.role]}
+                        {USER_ROLE_LABELS[a.role as UserRole] ?? a.role}
                       </span>
                     </td>
                     <td>
-                      <span className={`dp-badge ${a.ativo ? 'dp-badge-concluido' : 'dp-badge-arquivado'}`}>
-                        {a.ativo ? 'Ativo' : 'Inativo'}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`dp-badge ${
+                          a.status_cadastro === 'pendente'
+                            ? 'dp-badge-andamento'
+                            : a.ativo ? 'dp-badge-concluido' : 'dp-badge-arquivado'
+                        }`}>
+                          {a.status_cadastro === 'pendente' ? 'Pendente' : a.ativo ? 'Ativo' : 'Inativo'}
+                        </span>
+                        {a.pode_registrar_demandas && (
+                          <span className="dp-badge" style={{ background: 'rgba(16,185,129,0.1)', color: '#059669' }}>
+                            Interno
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <div className="flex items-center gap-1">
@@ -288,7 +299,7 @@ export default function AssessoresPage() {
                   <CheckCircle className="w-8 h-8" style={{ color: '#047857' }} />
                 </div>
                 <h3 className="text-xl font-bold mb-2" style={{ color: '#0F172A' }}>
-                  {createAsGestor ? 'Admin Gestor' : 'Assessor'} criado!
+                  {assessorInterno ? 'Assessor Interno' : 'Assessor'} criado!
                 </h3>
 
                 <div className="text-left space-y-3 my-6 p-4 rounded-xl" style={{ background: '#F8FAFC' }}>
@@ -334,7 +345,7 @@ export default function AssessoresPage() {
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="text-lg font-semibold" style={{ color: '#0F172A' }}>
                     <UserPlus className="w-5 h-5 inline mr-2" />
-                    Novo {createAsGestor ? 'Admin Gestor' : 'Assessor'}
+                    Novo Assessor
                   </h3>
                   <button onClick={() => { setShowModal(false); resetForm(); }}
                     className="p-1 rounded hover:bg-gray-100">
@@ -358,13 +369,13 @@ export default function AssessoresPage() {
                       className="dp-input" required />
                   </div>
 
-                  {/* Toggle Admin Gestor */}
-                  <div className="flex items-center gap-3 p-3 rounded-lg"
-                    style={{ background: createAsGestor ? '#DBEAFE' : '#F8FAFC', border: `1px solid ${createAsGestor ? '#93C5FD' : '#E2E8F0'}` }}>
-                    <button type="button" onClick={() => setCreateAsGestor(!createAsGestor)}
-                      className="flex-shrink-0">
-                      {createAsGestor ? (
-                        <ToggleRight className="w-6 h-6" style={{ color: '#3B82F6' }} />
+                  {/* Toggle Assessor Interno */}
+                  <div className="flex items-center gap-3 p-3 rounded-lg cursor-pointer"
+                    style={{ background: assessorInterno ? 'rgba(16,185,129,0.1)' : '#F8FAFC', border: `1px solid ${assessorInterno ? '#10B98150' : '#E2E8F0'}` }}
+                    onClick={() => setAssessorInterno(!assessorInterno)}>
+                    <button type="button" className="flex-shrink-0">
+                      {assessorInterno ? (
+                        <ToggleRight className="w-6 h-6" style={{ color: '#10B981' }} />
                       ) : (
                         <ToggleLeft className="w-6 h-6" style={{ color: '#9CA3AF' }} />
                       )}
@@ -372,12 +383,19 @@ export default function AssessoresPage() {
                     <div>
                       <p className="text-sm font-medium" style={{ color: '#0F172A' }}>
                         <ShieldCheck className="w-4 h-4 inline mr-1" />
-                        Criar como Admin Gestor
+                        Assessor Interno
                       </p>
                       <p className="text-xs" style={{ color: '#64748B' }}>
-                        Poderá ver todas as demandas, alterar status e emitir relatórios.
+                        Além de registrar demandas, terá acesso ao painel interno.
                       </p>
                     </div>
+                  </div>
+
+                  <div
+                    className="p-3 rounded-lg text-xs"
+                    style={{ background: 'rgba(245,166,35,0.08)', border: '1px solid rgba(245,166,35,0.2)', color: '#92400E' }}
+                  >
+                    ⚠️ O assessor ficará <strong>aguardando sua aprovação</strong> antes de poder acessar o sistema. Você poderá aprovar em <strong>Aprovações</strong>.
                   </div>
 
                   <p className="text-xs" style={{ color: '#94A3B8' }}>

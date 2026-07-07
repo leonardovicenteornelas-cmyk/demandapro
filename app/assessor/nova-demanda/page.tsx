@@ -331,6 +331,7 @@ export default function NovaDemandaPage() {
           indicacao: indicacao.trim() || null,
         },
         categoriaId,
+        categoriaNome: categorias.find(c => c.id === categoriaId)?.nome || '',
         encaminhadoPara: encaminhadoPara.trim() || null,
         descricao: finalDescricao,
         providencias: providencias.trim() || null,

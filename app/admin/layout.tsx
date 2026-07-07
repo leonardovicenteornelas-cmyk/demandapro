@@ -17,16 +17,25 @@ import {
   ClipboardList,
   UserSearch,
   ArrowLeftRight,
+  ShieldCheck,
 } from 'lucide-react';
 
-const navItems = [
-  { href: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/admin/demandas', label: 'Demandas', icon: ClipboardList },
-  { href: '/admin/cidadaos', label: 'Cidadãos', icon: UserSearch },
-  { href: '/admin/assessores', label: 'Assessores', icon: Users },
-  { href: '/admin/categorias', label: 'Categorias', icon: Tags },
-  { href: '/admin/relatorios', label: 'Relatórios', icon: FileText },
-  { href: '/admin/configuracoes', label: 'Configurações', icon: Settings },
+type NavItem = {
+  href: string;
+  label: string;
+  icon: React.ElementType;
+  roles?: string[]; // which roles can see this item; undefined = all
+};
+
+const navItems: NavItem[] = [
+  { href: '/admin/dashboard',    label: 'Dashboard',     icon: LayoutDashboard, roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
+  { href: '/admin/demandas',     label: 'Demandas',      icon: ClipboardList },
+  { href: '/admin/cidadaos',     label: 'Cidadãos',      icon: UserSearch },
+  { href: '/admin/assessores',   label: 'Assessores',    icon: Users,           roles: ['admin_principal', 'admin_gestor'] },
+  { href: '/admin/aprovacoes',   label: 'Aprovações',    icon: ShieldCheck,     roles: ['admin_principal'] },
+  { href: '/admin/categorias',   label: 'Categorias',    icon: Tags,            roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
+  { href: '/admin/relatorios',   label: 'Relatórios',    icon: FileText,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
+  { href: '/admin/configuracoes',label: 'Configurações', icon: Settings,        roles: ['admin_principal'] },
 ];
 
 export default function AdminLayout({
@@ -38,6 +47,9 @@ export default function AdminLayout({
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [hasMultiProfile, setHasMultiProfile] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [userRole, setUserRole] = useState<string>('');
+  const [podeRegistrar, setPodeRegistrar] = useState(false);
   const supabase = useSupabase();
 
   const checkMultiProfile = useCallback(async () => {
@@ -46,11 +58,23 @@ export default function AdminLayout({
       if (!user) return;
       const { data: userData } = await supabase
         .from('usuarios')
-        .select('pode_registrar_demandas')
+        .select('pode_registrar_demandas, gabinete_id, role')
         .eq('id', user.id)
         .single();
       if (userData?.pode_registrar_demandas) {
         setHasMultiProfile(true);
+        setPodeRegistrar(true);
+      }
+      if (userData?.role) setUserRole(userData.role);
+      if (userData?.pode_registrar_demandas !== undefined) setPodeRegistrar(userData.pode_registrar_demandas);
+      // Count pending assessors for this gabinete
+      if (userData?.gabinete_id) {
+        const { count } = await supabase
+          .from('usuarios')
+          .select('id', { count: 'exact', head: true })
+          .eq('gabinete_id', userData.gabinete_id)
+          .eq('status_cadastro', 'pendente');
+        setPendingCount(count ?? 0);
       }
     } catch { /* ignore */ }
   }, [supabase]);
@@ -59,11 +83,23 @@ export default function AdminLayout({
     checkMultiProfile();
   }, [checkMultiProfile]);
 
+  // Resolve the effective role string for filtering nav items
+  // assessor + pode_registrar_demandas = 'assessor_interno', assessor without = 'assessor_campo'
+  const effectiveRole = userRole === 'assessor'
+    ? (podeRegistrar ? 'assessor_interno' : 'assessor_campo')
+    : userRole;
+
+  const visibleNavItems = navItems.filter(item => {
+    if (!item.roles) return true; // visible to all
+    return item.roles.includes(effectiveRole);
+  });
+
   const handleLogout = async () => {
     await supabase.auth.signOut();
     router.push('/login');
     router.refresh();
   };
+
 
   return (
     <div className="flex min-h-screen" style={{ background: '#F8FAFC' }}>
@@ -109,7 +145,7 @@ export default function AdminLayout({
 
         {/* Navigation */}
         <nav className="flex-1 space-y-1">
-          {navItems.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
             return (
@@ -121,6 +157,14 @@ export default function AdminLayout({
               >
                 <item.icon className="w-5 h-5 flex-shrink-0" />
                 <span className="flex-1">{item.label}</span>
+                {item.href === '/admin/aprovacoes' && pendingCount > 0 && (
+                  <span
+                    className="ml-1 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold animate-pulse"
+                    style={{ background: '#F5A623', color: 'white', fontSize: '10px' }}
+                  >
+                    {pendingCount}
+                  </span>
+                )}
                 {isActive && <ChevronRight className="w-4 h-4 opacity-60" />}
               </Link>
             );

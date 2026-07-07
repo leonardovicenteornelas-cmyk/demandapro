@@ -26,7 +26,7 @@ export async function createUser(params: {
   try {
     const supabase = await createServiceClient();
     const email = `${params.cpfDigits}@demandapro.com.br`;
-    const password = Math.floor(1000 + Math.random() * 9000).toString();
+    const password = '000000';
 
     // Check if CPF already exists
     const { data: existing } = await supabase
@@ -99,7 +99,7 @@ export async function resetUserPassword(
 ): Promise<ResetPasswordResult> {
   try {
     const supabase = await createServiceClient();
-    const newPassword = Math.floor(1000 + Math.random() * 9000).toString();
+    const newPassword = '000000';
 
     const { error } = await supabase.auth.admin.updateUserById(userId, {
       password: newPassword,
@@ -118,6 +118,154 @@ export async function resetUserPassword(
   }
 }
 
+
+// ============================================
+// Gestão de Usuários — Aprovação e Perfis
+// ============================================
+
+interface ApproveUserResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Aprova um usuário pendente (muda status_cadastro para 'ativo').
+ * Pode ser chamado pelo Chefe de Gabinete (admin_principal) ou Master.
+ */
+export async function approveUser(userId: string): Promise<ApproveUserResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('usuarios')
+      .update({ status_cadastro: 'ativo', ativo: true })
+      .eq('id', userId);
+
+    if (error) return { success: false, error: `Erro: ${error.message}` };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}` };
+  }
+}
+
+/**
+ * Rejeita / bloqueia um usuário (muda status_cadastro para 'inativo').
+ */
+export async function rejectUser(userId: string): Promise<ApproveUserResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('usuarios')
+      .update({ status_cadastro: 'inativo', ativo: false })
+      .eq('id', userId);
+
+    if (error) return { success: false, error: `Erro: ${error.message}` };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}` };
+  }
+}
+
+interface UpdateRoleResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Atualiza o role (perfil) de um usuário existente.
+ * Só pode ser chamado pelo Master.
+ */
+export async function updateUserRole(
+  userId: string,
+  newRole: 'admin_principal' | 'admin_gestor' | 'assessor',
+  podeRegistrarDemandas?: boolean
+): Promise<UpdateRoleResult> {
+  try {
+    const supabase = await createServiceClient();
+    const updateData: Record<string, unknown> = { role: newRole };
+    if (podeRegistrarDemandas !== undefined) {
+      updateData.pode_registrar_demandas = podeRegistrarDemandas;
+    }
+
+    const { error } = await supabase
+      .from('usuarios')
+      .update(updateData)
+      .eq('id', userId);
+
+    if (error) return { success: false, error: `Erro: ${error.message}` };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}` };
+  }
+}
+
+interface CreateAssessorResult {
+  success: boolean;
+  userId?: string;
+  password?: string;
+  error?: string;
+}
+
+/**
+ * Cria um assessor com status_cadastro = 'pendente'.
+ * O assessor fica bloqueado até o Chefe de Gabinete aprovar.
+ */
+export async function createAssessorPendente(params: {
+  nome: string;
+  cpfDigits: string;
+  gabineteId: string;
+  podeRegistrarDemandas?: boolean;
+}): Promise<CreateAssessorResult> {
+  try {
+    const supabase = await createServiceClient();
+    const email = `${params.cpfDigits}@demandapro.com.br`;
+    const password = '000000';
+
+    // Check if CPF already exists
+    const { data: existing } = await supabase
+      .from('usuarios')
+      .select('id')
+      .eq('cpf', params.cpfDigits)
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      return { success: false, error: 'CPF já cadastrado no sistema.' };
+    }
+
+    // Create auth user
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+    });
+
+    if (authError || !authData.user) {
+      return { success: false, error: `Erro ao criar conta: ${authError?.message || 'Erro desconhecido'}` };
+    }
+
+    // Create usuario record with status_cadastro = 'pendente'
+    const { error: dbError } = await supabase.from('usuarios').insert({
+      id: authData.user.id,
+      nome: params.nome.trim(),
+      cpf: params.cpfDigits,
+      email,
+      role: 'assessor',
+      gabinete_id: params.gabineteId,
+      ativo: false,
+      status_cadastro: 'pendente',
+      pode_registrar_demandas: params.podeRegistrarDemandas ?? false,
+    });
+
+    if (dbError) {
+      await supabase.auth.admin.deleteUser(authData.user.id);
+      return { success: false, error: `Erro ao salvar: ${dbError.message}` };
+    }
+
+    return { success: true, userId: authData.user.id, password };
+  } catch (err) {
+    return { success: false, error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}` };
+  }
+}
+
 interface CreateDemandaResult {
   success: boolean;
   demandaId?: string;
@@ -127,7 +275,8 @@ interface CreateDemandaResult {
 
 /**
  * Cria uma demanda completa: cidadão + demanda + histórico de status.
- * Garante que o demanda_id no histórico é correto.
+ * Após salvar, gera PDF + .docx da minuta e envia por e-mail.
+ * Grava snapshot dos parâmetros do ofício para imutabilidade.
  */
 export async function createDemanda(params: {
   gabineteId: string;
@@ -148,6 +297,7 @@ export async function createDemanda(params: {
     indicacao: string | null;
   };
   categoriaId: string;
+  categoriaNome: string;
   encaminhadoPara: string | null;
   descricao: string;
   providencias: string | null;
@@ -194,7 +344,7 @@ export async function createDemanda(params: {
         foto_url: params.fotoUrl,
         status: 'em_aberto',
       })
-      .select('id')
+      .select('id, data_criacao')
       .single();
 
     if (demandaError || !demanda) {
@@ -213,6 +363,25 @@ export async function createDemanda(params: {
       observacao: 'Demanda registrada',
     });
 
+    // 5. Generate PDF + DOCX + send email (async, non-blocking)
+    // This runs in the background so the assessor gets immediate feedback
+    generateDocumentsAndNotify({
+      demandaId: demanda.id,
+      dataCriacao: demanda.data_criacao,
+      gabineteId: params.gabineteId,
+      assessorId: params.assessorId,
+      numeroSequencial: nextNumber,
+      cidadao: params.cidadao,
+      categoriaId: params.categoriaId,
+      categoriaNome: params.categoriaNome,
+      encaminhadoPara: params.encaminhadoPara,
+      descricao: params.descricao,
+      providencias: params.providencias,
+      fotoUrl: params.fotoUrl,
+    }).catch((err) => {
+      console.error('Erro ao gerar documentos/enviar e-mail:', err);
+    });
+
     return {
       success: true,
       demandaId: demanda.id,
@@ -223,6 +392,244 @@ export async function createDemanda(params: {
       success: false,
       error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}`,
     };
+  }
+}
+
+/**
+ * Gera PDF + DOCX e envia e-mail. Roda em background após criação da demanda.
+ */
+async function generateDocumentsAndNotify(params: {
+  demandaId: string;
+  dataCriacao: string;
+  gabineteId: string;
+  assessorId: string;
+  numeroSequencial: number;
+  cidadao: {
+    nome: string;
+    data_nascimento: string | null;
+    rua: string;
+    numero: string | null;
+    bairro: string;
+    cep: string | null;
+    cidade: string;
+    estado: string;
+    telefone_comercial: string | null;
+    telefone_celular: string | null;
+    email: string | null;
+    profissao: string | null;
+    indicacao: string | null;
+  };
+  categoriaId: string;
+  categoriaNome: string;
+  encaminhadoPara: string | null;
+  descricao: string;
+  providencias: string | null;
+  fotoUrl: string | null;
+}): Promise<void> {
+  const supabase = await createServiceClient();
+
+  // Fetch gabinete data
+  const { data: gabinete } = await supabase
+    .from('gabinetes')
+    .select('*, camara:camaras(cidade)')
+    .eq('id', params.gabineteId)
+    .single();
+
+  if (!gabinete) return;
+
+  // Fetch assessor name
+  const { data: assessor } = await supabase
+    .from('usuarios')
+    .select('nome')
+    .eq('id', params.assessorId)
+    .single();
+
+  // Fetch parametros do ofício
+  const { data: parametros } = await supabase
+    .from('parametros_oficio')
+    .select('*')
+    .eq('gabinete_id', params.gabineteId)
+    .single();
+
+  const cidadeCamara = gabinete.camara?.cidade || '';
+  const assessorNome = assessor?.nome || 'Assessor';
+
+  // Build endereço completo
+  const enderecoParts = [params.cidadao.rua];
+  if (params.cidadao.numero) enderecoParts.push(params.cidadao.numero);
+  enderecoParts.push(params.cidadao.bairro);
+  if (params.cidadao.cep) enderecoParts.push(`CEP: ${params.cidadao.cep}`);
+  enderecoParts.push(`${params.cidadao.cidade}/${params.cidadao.estado}`);
+  const enderecoCompleto = enderecoParts.filter(Boolean).join(', ');
+
+  const telefone = params.cidadao.telefone_celular || params.cidadao.telefone_comercial || '—';
+
+  // --- Generate PDF ---
+  let pdfUrl: string | null = null;
+  let pdfBuffer: Buffer | null = null;
+  try {
+    const { generateAndUploadPDF } = await import('@/lib/pdf/generate-pdf');
+    const pdfData = {
+      numeroSequencial: params.numeroSequencial,
+      dataCriacao: params.dataCriacao,
+      descricao: params.descricao,
+      providenciasTomadas: params.providencias,
+      encaminhadoPara: params.encaminhadoPara,
+      fotoUrl: params.fotoUrl,
+      cidadaoNome: params.cidadao.nome,
+      cidadaoRua: params.cidadao.rua,
+      cidadaoNumero: params.cidadao.numero,
+      cidadaoBairro: params.cidadao.bairro,
+      cidadaoCep: params.cidadao.cep,
+      cidadaoCidade: params.cidadao.cidade,
+      cidadaoEstado: params.cidadao.estado,
+      cidadaoTelefoneComercial: params.cidadao.telefone_comercial,
+      cidadaoTelefoneCelular: params.cidadao.telefone_celular,
+      cidadaoEmail: params.cidadao.email,
+      cidadaoProfissao: params.cidadao.profissao,
+      cidadaoIndicacao: params.cidadao.indicacao,
+      cidadaoDataNascimento: params.cidadao.data_nascimento,
+      categoriaNome: params.categoriaNome,
+      categoriaIcone: '',
+      assessorNome,
+      nomeVereador: gabinete.nome_vereador,
+      partido: gabinete.partido || '',
+      numeroPartido: gabinete.numero_partido || '',
+      corPrimaria: gabinete.cor_primaria || '#1A3C6B',
+      corSecundaria: gabinete.cor_secundaria || '#F5A623',
+      logoUrl: gabinete.logo_url,
+      fotoVereadorUrl: gabinete.foto_vereador_url,
+      cidadeCamara,
+    };
+
+    pdfUrl = await generateAndUploadPDF(pdfData, params.gabineteId, params.demandaId);
+
+    // Also get the buffer for email attachment
+    if (pdfUrl) {
+      try {
+        const { data: fileData } = await supabase.storage
+          .from('pdfs-demandas')
+          .download(`${params.gabineteId}/${params.demandaId}.pdf`);
+        if (fileData) {
+          const arrayBuf = await fileData.arrayBuffer();
+          pdfBuffer = Buffer.from(arrayBuf);
+        }
+      } catch {
+        console.warn('Não foi possível baixar PDF para anexar ao e-mail');
+      }
+    }
+  } catch (err) {
+    console.error('Erro ao gerar PDF:', err);
+  }
+
+  // --- Generate DOCX ---
+  let docxUrl: string | null = null;
+  let docxBuffer: Buffer | null = null;
+  let snapshotOficio = null;
+
+  // Use default template if parametros not configured
+  const defaultTemplate = `Ao Ilmo. Sr.(a) Secretário(a) da {{orgao}},
+
+O Gabinete do {{cargo}} {{nome_vereador}} ({{partido}}), da Câmara Municipal de {{cidade}}, vem por meio deste solicitar providências quanto à seguinte demanda:
+
+Categoria: {{categoria}}
+Solicitante: {{nome_cidadao}}
+Endereço: {{endereco}}
+Telefone: {{telefone}}
+
+Descrição da solicitação:
+{{descricao}}
+
+Providências já tomadas:
+{{providencias}}
+
+Atenciosamente,
+Gabinete do {{cargo}} {{nome_vereador}}
+Câmara Municipal de {{cidade}}
+
+Demanda nº {{numero_demanda}} — {{data}}`;
+
+  const template = parametros?.template_minuta || defaultTemplate;
+  const nomeVereadorOficio = parametros?.nome_vereador_oficio || gabinete.nome_vereador;
+  const cargoOficio = parametros?.cargo_oficio || 'Vereador';
+
+  try {
+    const { generateAndUploadDocx } = await import('@/lib/docx/generate-docx');
+    const minutaData = {
+      template,
+      nomeVereador: nomeVereadorOficio,
+      cargo: cargoOficio,
+      partido: gabinete.partido || '',
+      numeroPartido: gabinete.numero_partido || '',
+      cidadeCamara,
+      numeroSequencial: params.numeroSequencial,
+      dataCriacao: params.dataCriacao,
+      categoriaNome: params.categoriaNome,
+      encaminhadoPara: params.encaminhadoPara,
+      descricao: params.descricao,
+      providenciasTomadas: params.providencias,
+      cidadaoNome: params.cidadao.nome,
+      endereco: enderecoCompleto,
+      telefone,
+    };
+
+    const result = await generateAndUploadDocx(minutaData, params.gabineteId, params.demandaId);
+    docxUrl = result.url;
+    docxBuffer = result.buffer;
+
+    // Build snapshot (imutável)
+    const emailDestinatario = parametros?.email_minuta || gabinete.email_gabinete || '';
+    snapshotOficio = {
+      template_usado: template,
+      nome_vereador: nomeVereadorOficio,
+      cargo: cargoOficio,
+      partido: `${gabinete.partido || ''}${gabinete.numero_partido ? ` - ${gabinete.numero_partido}` : ''}`,
+      orgao_destinatario: params.encaminhadoPara || '',
+      email_enviado_para: emailDestinatario,
+      data_geracao: new Date().toISOString(),
+    };
+  } catch (err) {
+    console.error('Erro ao gerar DOCX:', err);
+  }
+
+  // --- Update demanda with URLs + snapshot ---
+  const updateData: Record<string, unknown> = {};
+  if (pdfUrl) updateData.pdf_url = pdfUrl;
+  if (docxUrl) updateData.docx_url = docxUrl;
+  if (snapshotOficio) updateData.snapshot_oficio = snapshotOficio;
+
+  if (Object.keys(updateData).length > 0) {
+    await supabase
+      .from('demandas')
+      .update(updateData)
+      .eq('id', params.demandaId);
+  }
+
+  // --- Send email ---
+  const emailTo = parametros?.email_minuta || gabinete.email_gabinete;
+  if (emailTo) {
+    try {
+      const { sendDemandaEmail } = await import('@/lib/email/send-email');
+      await sendDemandaEmail({
+        to: emailTo,
+        cc: parametros?.emails_copia || [],
+        numeroSequencial: params.numeroSequencial,
+        categoriaNome: params.categoriaNome,
+        cidadaoNome: params.cidadao.nome,
+        bairro: params.cidadao.bairro,
+        descricao: params.descricao,
+        assessorNome,
+        nomeVereador: gabinete.nome_vereador,
+        dataCriacao: params.dataCriacao,
+        encaminhadoPara: params.encaminhadoPara,
+        pdfBuffer,
+        pdfFileName: `demanda-${String(params.numeroSequencial).padStart(3, '0')}.pdf`,
+        docxBuffer,
+        docxFileName: `minuta-oficio-${String(params.numeroSequencial).padStart(3, '0')}.docx`,
+      });
+    } catch (err) {
+      console.error('Erro ao enviar e-mail:', err);
+    }
   }
 }
 
@@ -390,3 +797,57 @@ export async function createMasterUser(params: {
   }
 }
 
+// ============================================
+// Parâmetros do Ofício — CRUD
+// ============================================
+
+import type { OrgaoPrefeitura } from '@/lib/types';
+
+interface SaveParametrosResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Salva ou atualiza os parâmetros do ofício de um gabinete.
+ * Usa upsert (insert on conflict update).
+ */
+export async function saveParametrosOficio(params: {
+  gabineteId: string;
+  emailMinuta: string | null;
+  emailsCopia: string[];
+  nomeVereadorOficio: string | null;
+  cargoOficio: string;
+  orgaosPrefeitura: OrgaoPrefeitura[];
+  templateMinuta: string;
+}): Promise<SaveParametrosResult> {
+  try {
+    const supabase = await createServiceClient();
+
+    const { error } = await supabase
+      .from('parametros_oficio')
+      .upsert(
+        {
+          gabinete_id: params.gabineteId,
+          email_minuta: params.emailMinuta,
+          emails_copia: params.emailsCopia,
+          nome_vereador_oficio: params.nomeVereadorOficio,
+          cargo_oficio: params.cargoOficio,
+          orgaos_prefeitura: params.orgaosPrefeitura,
+          template_minuta: params.templateMinuta,
+        },
+        { onConflict: 'gabinete_id' }
+      );
+
+    if (error) {
+      return { success: false, error: `Erro ao salvar parâmetros: ${error.message}` };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}`,
+    };
+  }
+}

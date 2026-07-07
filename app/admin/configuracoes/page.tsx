@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import ParametrosOficioSection from './parametros-oficio';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import {
   Settings,
@@ -548,6 +549,12 @@ export default function ConfiguracoesPage() {
           <span className="text-sm font-medium">{toast}</span>
         </div>
       )}
+
+      {/* Separator */}
+      <div className="my-10 border-t-2" style={{ borderColor: '#E2E8F0' }} />
+
+      {/* Parâmetros do Ofício */}
+      {config && <ParametrosOficioSection gabineteId={config.id} />}
     </div>
   );
 }

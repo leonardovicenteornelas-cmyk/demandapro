@@ -9,6 +9,7 @@ const publicRoutes = [
   '/solicitar',
   '/cadastrar',
   '/master/setup',
+  '/aguardando-aprovacao',
 ];
 
 function isPublicRoute(pathname: string): boolean {
@@ -29,6 +30,35 @@ function isSupabaseConfigured(): boolean {
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   );
+}
+
+/**
+ * Determines where a user should go after login based on their role.
+ * 
+ * Routing logic:
+ * - master           → /master/painel (directly)
+ * - assessor externo → /assessor (directly, no profile selection)
+ * - assessor interno → /selecionar-perfil (pode_registrar_demandas = true → 2 profile options)
+ * - admin_gestor     → /selecionar-perfil (2 profile options: internal + gestor)
+ * - admin_principal  → /selecionar-perfil (3 profile options: external, internal, gestor)
+ */
+function getDefaultRoute(role: string, podeRegistrarDemandas: boolean): string {
+  switch (role) {
+    case 'master':
+      return '/master/painel';
+    case 'admin_principal':
+      // Chefe de gabinete always has profile selection (3 options)
+      return '/selecionar-perfil';
+    case 'admin_gestor':
+      // Gestor has profile selection (2 options: internal + gestor)
+      return '/selecionar-perfil';
+    case 'assessor':
+      // Assessor externo: direct to /assessor (1 option, no selection needed)
+      // Assessor interno: /selecionar-perfil (2 options: externo + interno)
+      return podeRegistrarDemandas ? '/selecionar-perfil' : '/assessor';
+    default:
+      return '/login';
+  }
 }
 
 export async function middleware(request: NextRequest) {
@@ -71,18 +101,36 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(url);
     }
 
-    // Get user role from the usuarios table
+    // Get user data from the usuarios table
     const { data: userData } = await supabase
       .from('usuarios')
-      .select('role, ativo, pode_registrar_demandas')
+      .select('role, ativo, status_cadastro, pode_registrar_demandas')
       .eq('id', user.id)
       .single();
 
-    if (!userData || !userData.ativo) {
+    if (!userData) {
       const url = request.nextUrl.clone();
       url.pathname = '/login';
       url.searchParams.set('error', 'inactive');
       return NextResponse.redirect(url);
+    }
+
+    // Block inactive users
+    if (!userData.ativo && userData.status_cadastro !== 'pendente') {
+      const url = request.nextUrl.clone();
+      url.pathname = '/login';
+      url.searchParams.set('error', 'inactive');
+      return NextResponse.redirect(url);
+    }
+
+    // Redirect pending users to waiting page (except if already on that page)
+    if (userData.status_cadastro === 'pendente') {
+      if (!pathname.startsWith('/aguardando-aprovacao')) {
+        const url = request.nextUrl.clone();
+        url.pathname = '/aguardando-aprovacao';
+        return NextResponse.redirect(url);
+      }
+      return supabaseResponse;
     }
 
     const requiredRole = getRequiredRole(pathname);
@@ -93,12 +141,17 @@ export async function middleware(request: NextRequest) {
           case 'master':
             return userData.role === 'master';
           case 'admin':
-            return ['master', 'admin_principal', 'admin_gestor'].includes(
-              userData.role
-            );
+            return ['master', 'admin_principal', 'admin_gestor'].includes(userData.role);
           case 'assessor':
-            return ['master', 'assessor'].includes(userData.role)
-              || (userData.pode_registrar_demandas && ['admin_principal', 'admin_gestor'].includes(userData.role));
+            // assessor role OR any admin with pode_registrar_demandas flag
+            return (
+              userData.role === 'assessor' ||
+              userData.role === 'master' ||
+              (
+                ['admin_principal', 'admin_gestor'].includes(userData.role) &&
+                userData.pode_registrar_demandas
+              )
+            );
           default:
             return false;
         }
@@ -106,20 +159,7 @@ export async function middleware(request: NextRequest) {
 
       if (!hasAccess) {
         const url = request.nextUrl.clone();
-        switch (userData.role) {
-          case 'master':
-            url.pathname = '/master/painel';
-            break;
-          case 'admin_principal':
-          case 'admin_gestor':
-            url.pathname = userData.pode_registrar_demandas ? '/selecionar-perfil' : '/admin/dashboard';
-            break;
-          case 'assessor':
-            url.pathname = '/assessor';
-            break;
-          default:
-            url.pathname = '/login';
-        }
+        url.pathname = getDefaultRoute(userData.role, userData.pode_registrar_demandas);
         return NextResponse.redirect(url);
       }
     }
@@ -127,20 +167,7 @@ export async function middleware(request: NextRequest) {
     // Root redirect based on role
     if (pathname === '/') {
       const url = request.nextUrl.clone();
-      switch (userData.role) {
-        case 'master':
-          url.pathname = '/master/painel';
-          break;
-        case 'admin_principal':
-        case 'admin_gestor':
-          url.pathname = userData.pode_registrar_demandas ? '/selecionar-perfil' : '/admin/dashboard';
-          break;
-        case 'assessor':
-          url.pathname = '/assessor';
-          break;
-        default:
-          url.pathname = '/login';
-      }
+      url.pathname = getDefaultRoute(userData.role, userData.pode_registrar_demandas);
       return NextResponse.redirect(url);
     }
 
