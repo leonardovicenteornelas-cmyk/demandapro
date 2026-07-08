@@ -42,3 +42,6 @@ env-backup.txt
 next-env.d.ts
 
 .vercel
+
+# backups and local scripts data
+/scripts/backup_dados.json
