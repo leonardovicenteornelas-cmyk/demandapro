@@ -60,13 +60,19 @@ export default function SelecionarPerfilPage() {
           return;
         }
 
-        // Assessor Parlamentar de Campo: vai direto para /assessor (sem selecao)
+        // Assessor de Campo puro: vai direto para /assessor (sem selecao)
         if (userData.role === 'assessor' && !userData.pode_registrar_demandas) {
           router.replace('/assessor');
           return;
         }
 
-        // Chefe de Gabinete sem acesso ampliado: vai direto para o painel admin (sem selecao)
+        // Assessor Interno puro (sem perfil Chefe): vai direto para /assessor (sem selecao)
+        if (userData.role === 'assessor' && userData.pode_registrar_demandas) {
+          router.replace('/assessor');
+          return;
+        }
+
+        // Chefe sem perfil adicional: vai direto para o painel admin (sem selecao)
         if (userData.role === 'admin_principal' && !userData.pode_registrar_demandas) {
           router.replace('/admin/dashboard');
           return;
@@ -133,25 +139,12 @@ export default function SelecionarPerfilPage() {
     });
   }
 
-  // Card para registrar demanda (assessor de campo ou assessor interno que também pode registrar)
+  // Card Assessor de Campo (quem pode registrar demandas em campo)
   if (hasAssessorExt) {
     cards.push({
       id: 'card-assessor-externo',
       icon: FilePlus,
       label: 'Assessor de Campo',
-      description: 'Abertura e registro rápido de novas demandas',
-      href: '/assessor',
-      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
-      glowColor: 'rgba(245, 166, 35, 0.3)',
-      borderHover: 'rgba(245, 166, 35, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
-    });
-  } else if (hasAssessorInt) {
-    // Assessor interno também pode registrar demandas pelo painel de campo
-    cards.push({
-      id: 'card-registrar-demanda',
-      icon: FilePlus,
-      label: 'Registrar Demanda',
       description: 'Abertura e registro rápido de novas demandas',
       href: '/assessor',
       gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
