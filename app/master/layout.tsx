@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
+import EmailWarningBanner from '@/app/components/EmailWarningBanner';
 import {
   LayoutDashboard,
   Building2,
@@ -140,6 +141,7 @@ export default function MasterLayout({
         </header>
 
         {/* Page content */}
+        <EmailWarningBanner />
         <main className="p-4 md:p-8 max-w-7xl mx-auto">
           {children}
         </main>

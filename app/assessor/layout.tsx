@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import { ClipboardList, LogOut, Home, FilePlus, ArrowLeftRight, BarChart3, FileText, KeyRound } from 'lucide-react';
+import EmailWarningBanner from '@/app/components/EmailWarningBanner';
 
 const navItems = [
   { href: '/assessor', label: 'Início', icon: Home },
@@ -43,7 +44,7 @@ export default function AssessorLayout({
         return;
       }
 
-      const isMulti = userData?.role === 'admin_principal' || !!userData?.pode_registrar_demandas;
+      const isMulti = ['admin_principal', 'admin_gestor'].includes(userData?.role) || !!userData?.pode_registrar_demandas;
       setHasMultiProfile(isMulti);
     } catch { /* ignore */ }
   }, [supabase, router]);
@@ -162,6 +163,7 @@ export default function AssessorLayout({
       )}
 
       {/* Content */}
+      <EmailWarningBanner />
       <main className="flex-1 p-4 pb-24 max-w-lg mx-auto w-full">
         {children}
       </main>

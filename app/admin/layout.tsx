@@ -20,6 +20,7 @@ import {
   ShieldCheck,
   KeyRound,
 } from 'lucide-react';
+import EmailWarningBanner from '@/app/components/EmailWarningBanner';
 
 type NavItem = {
   href: string;
@@ -226,6 +227,7 @@ export default function AdminLayout({
         </header>
 
         {/* Page content */}
+        <EmailWarningBanner />
         <main className="p-4 md:p-8 max-w-7xl mx-auto">{children}</main>
       </div>
     </div>

@@ -41,6 +41,10 @@ export default function DemandasPage() {
   const [filterSearch, setFilterSearch] = useState('');
   const [filterDateStart, setFilterDateStart] = useState('');
   const [filterDateEnd, setFilterDateEnd] = useState('');
+  const [filterAssessor, setFilterAssessor] = useState('');
+
+  // Assessors list for filter dropdown
+  const [assessoresList, setAssessoresList] = useState<{ id: string; nome: string }[]>([]);
 
   const supabase = useSupabase();
 
@@ -70,6 +74,7 @@ export default function DemandasPage() {
       if (filterStatus) query = query.eq('status', filterStatus);
       if (filterDateStart) query = query.gte('data_criacao', filterDateStart);
       if (filterDateEnd) query = query.lte('data_criacao', `${filterDateEnd}T23:59:59`);
+      if (filterAssessor) query = query.eq('assessor_id', filterAssessor);
       if (filterSearch) {
         const trimmed = filterSearch.trim();
         if (/^\d+$/.test(trimmed)) {
@@ -88,12 +93,22 @@ export default function DemandasPage() {
 
       setDemandas((data as unknown as DemandaRow[]) || []);
       setTotal(count || 0);
+
+      // Carrega lista de assessores do gabinete para o filtro
+      const { data: assessData } = await supabase
+        .from('usuarios')
+        .select('id, nome')
+        .eq('gabinete_id', userData.gabinete_id)
+        .in('role', ['assessor', 'admin_principal', 'admin_gestor'])
+        .eq('ativo', true)
+        .order('nome');
+      if (assessData) setAssessoresList(assessData);
     } catch (err) {
       console.error(err);
     } finally {
       setLoading(false);
     }
-  }, [supabase, page, filterStatus, filterDateStart, filterDateEnd, filterSearch]);
+  }, [supabase, page, filterStatus, filterDateStart, filterDateEnd, filterSearch, filterAssessor]);
 
   useEffect(() => {
     loadDemandas();
@@ -273,7 +288,18 @@ export default function DemandasPage() {
 
       {/* Filters */}
       {showFilters && (
-        <div className="dp-card p-4 grid grid-cols-1 sm:grid-cols-3 gap-4 animate-fade-in">
+        <div className="dp-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 animate-fade-in">
+          <div>
+            <label className="dp-label">Assessor</label>
+            <select value={filterAssessor}
+              onChange={(e) => { setFilterAssessor(e.target.value); setPage(1); }}
+              className="dp-input dp-select">
+              <option value="">Todos os assessores</option>
+              {assessoresList.map(a => (
+                <option key={a.id} value={a.id}>{a.nome}</option>
+              ))}
+            </select>
+          </div>
           <div>
             <label className="dp-label">Status</label>
             <select value={filterStatus}

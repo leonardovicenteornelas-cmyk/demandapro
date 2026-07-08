@@ -124,8 +124,8 @@ export default function SelecionarPerfilPage() {
       id: 'card-assessor-interno',
       icon: ClipboardList,
       label: 'Assessor Interno',
-      description: 'Visualizar painel de controle e acompanhar demandas',
-      href: '/admin/dashboard',
+      description: 'Registrar e acompanhar demandas do gabinete',
+      href: '/assessor',
       gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
       glowColor: 'rgba(59, 130, 246, 0.3)',
       borderHover: 'rgba(59, 130, 246, 0.4)',
@@ -133,11 +133,25 @@ export default function SelecionarPerfilPage() {
     });
   }
 
-  if (hasAssessorExt || hasAssessorInt) {
+  // Card para registrar demanda (assessor de campo ou assessor interno que também pode registrar)
+  if (hasAssessorExt) {
     cards.push({
       id: 'card-assessor-externo',
       icon: FilePlus,
-      label: hasAssessorExt ? 'Assessor de Campo' : 'Registrar Demanda',
+      label: 'Assessor de Campo',
+      description: 'Abertura e registro rápido de novas demandas',
+      href: '/assessor',
+      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
+      glowColor: 'rgba(245, 166, 35, 0.3)',
+      borderHover: 'rgba(245, 166, 35, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
+    });
+  } else if (hasAssessorInt) {
+    // Assessor interno também pode registrar demandas pelo painel de campo
+    cards.push({
+      id: 'card-registrar-demanda',
+      icon: FilePlus,
+      label: 'Registrar Demanda',
       description: 'Abertura e registro rápido de novas demandas',
       href: '/assessor',
       gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',

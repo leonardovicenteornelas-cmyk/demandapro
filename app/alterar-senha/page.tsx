@@ -68,7 +68,7 @@ export default function AlterarSenhaPage() {
       case 'admin_principal':
         return '/selecionar-perfil';
       case 'admin_gestor':
-        return '/admin/dashboard';
+        return '/selecionar-perfil';
       case 'assessor':
         return podeRegistrar ? '/selecionar-perfil' : '/assessor';
       default:
@@ -231,9 +231,12 @@ export default function AlterarSenhaPage() {
                     required
                   />
                   {userEmail.endsWith('@demandapro.com.br') && (
-                    <p className="text-xs mt-1 font-medium text-amber-600">
-                      ⚠️ Você está utilizando um e-mail temporário do sistema. Cadastre seu e-mail real para habilitar a recuperação de senha.
-                    </p>
+                    <div
+                      className="mt-2 p-2.5 rounded-lg flex items-start gap-2 text-xs font-medium"
+                      style={{ background: '#FEF3C7', border: '1px solid #FDE68A', color: '#92400E' }}
+                    >
+                      ⚠️ Você está usando um <strong>e-mail temporário</strong>. Altere aqui para seu e-mail real para habilitar a recuperação de senha.
+                    </div>
                   )}
                 </div>
 

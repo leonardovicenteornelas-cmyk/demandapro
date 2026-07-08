@@ -19,7 +19,7 @@ import {
   ShieldX,
   Copy,
 } from 'lucide-react';
-import { USER_ROLE_LABELS, type UserRole } from '@/lib/types';
+import { type UserRole } from '@/lib/types';
 
 interface UsuarioRow {
   id: string;

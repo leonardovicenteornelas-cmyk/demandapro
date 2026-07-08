@@ -68,7 +68,7 @@ export default function AssessoresPage() {
         .from('usuarios')
         .select('id, nome, cpf, role, ativo, status_cadastro, pode_registrar_demandas, ultimo_login, created_at')
         .eq('gabinete_id', userData.gabinete_id)
-        .in('role', ['assessor', 'admin_gestor'])
+        .in('role', ['assessor', 'admin_gestor', 'admin_principal'])
         .order('created_at', { ascending: false });
 
       setAssessores(data || []);
