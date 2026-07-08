@@ -15,7 +15,7 @@ function LoginForm() {
 
   const [cpf, setCpf] = useState('');
   const [senha, setSenha] = useState('');
-  const [manterLogado, setManterLogado] = useState(false);
+
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(
@@ -183,20 +183,7 @@ function LoginForm() {
               </div>
             </div>
 
-            {/* Manter logado */}
-            <div className="flex items-center gap-2">
-              <input
-                id="manter-logado"
-                type="checkbox"
-                checked={manterLogado}
-                onChange={(e) => setManterLogado(e.target.checked)}
-                className="w-4 h-4 rounded border-gray-300 accent-[#1A3C6B]"
-                disabled={loading}
-              />
-              <label htmlFor="manter-logado" className="text-sm" style={{ color: '#475569' }}>
-                Manter conectado
-              </label>
-            </div>
+
 
             {/* Error message */}
             {errorMsg && (

@@ -78,10 +78,10 @@ export default function AdminDashboardPage() {
       const gid = userData.gabinete_id;
       setGabineteId(gid);
 
-      // Stats
+      // Query única: busca demandas com categoria (para stats + gráfico)
       const { data: allDemandas } = await supabase
         .from('demandas')
-        .select('status, data_criacao')
+        .select('status, data_criacao, categoria:categorias_demanda(nome)')
         .eq('gabinete_id', gid);
 
       const now = new Date();
@@ -97,7 +97,7 @@ export default function AdminDashboardPage() {
         totalMes: ds.filter((d) => d.data_criacao >= firstOfMonth).length,
       });
 
-      // Recent
+      // Recent demands
       const { data: recentData } = await supabase
         .from('demandas')
         .select(
@@ -109,23 +109,13 @@ export default function AdminDashboardPage() {
 
       setRecentes((recentData as unknown as DemandaRecente[]) || []);
 
-      // By category
+      // Contagem por categoria (usando dados já carregados)
       const catMap: Record<string, number> = {};
-      if (allDemandas) {
-        const catIds = [...new Set(ds.map(() => 'all'))];
-        const { data: demandasWithCat } = await supabase
-          .from('demandas')
-          .select('categoria:categorias_demanda(nome)')
-          .eq('gabinete_id', gid);
-
-        (demandasWithCat || []).forEach((d: Record<string, unknown>) => {
-          const cat = d.categoria as { nome: string } | null;
-          const catName = cat?.nome || 'Sem categoria';
-          catMap[catName] = (catMap[catName] || 0) + 1;
-        });
-
-        void catIds;
-      }
+      ds.forEach((d: Record<string, unknown>) => {
+        const cat = d.categoria as { nome: string } | null;
+        const catName = cat?.nome || 'Sem categoria';
+        catMap[catName] = (catMap[catName] || 0) + 1;
+      });
 
       const catArr = Object.entries(catMap)
         .map(([nome, count]) => ({ nome, count }))

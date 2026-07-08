@@ -82,7 +82,6 @@ export default function AssessoresPage() {
     loadAssessores();
   }, [loadAssessores]);
 
-  const generatePassword = () => Math.floor(1000 + Math.random() * 9000).toString();
 
   // Toast helper with error/success differentiation
   const showToast = (message: string, isError = false) => {

@@ -70,26 +70,23 @@ export default function DemandasPage() {
       if (filterStatus) query = query.eq('status', filterStatus);
       if (filterDateStart) query = query.gte('data_criacao', filterDateStart);
       if (filterDateEnd) query = query.lte('data_criacao', `${filterDateEnd}T23:59:59`);
+      if (filterSearch) {
+        const trimmed = filterSearch.trim();
+        if (/^\d+$/.test(trimmed)) {
+          // Búsca por número sequencial exato
+          query = query.eq('numero_sequencial', parseInt(trimmed, 10));
+        } else {
+          // Búsca textual: descrição via ilike
+          query = query.ilike('descricao', `%${trimmed}%`);
+        }
+      }
 
       const from = (page - 1) * PER_PAGE;
       query = query.range(from, from + PER_PAGE - 1);
 
       const { data, count } = await query;
-      
-      let filtered = (data as unknown as DemandaRow[]) || [];
-      
-      if (filterSearch) {
-        const term = filterSearch.toLowerCase();
-        filtered = filtered.filter(
-          (d) =>
-            d.cidadao?.nome.toLowerCase().includes(term) ||
-            d.cidadao?.bairro.toLowerCase().includes(term) ||
-            d.descricao.toLowerCase().includes(term) ||
-            d.numero_sequencial.toString().includes(term)
-        );
-      }
 
-      setDemandas(filtered);
+      setDemandas((data as unknown as DemandaRow[]) || []);
       setTotal(count || 0);
     } catch (err) {
       console.error(err);
@@ -103,6 +100,130 @@ export default function DemandasPage() {
   }, [loadDemandas]);
 
   const totalPages = Math.ceil(total / PER_PAGE);
+
+  // ── Exportar para Excel ──────────────────────────────────────────
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+
+      const { data: userData } = await supabase
+        .from('usuarios')
+        .select('gabinete_id')
+        .eq('id', user.id)
+        .single();
+
+      if (!userData?.gabinete_id) return;
+
+      // Busca TODAS as demandas (sem paginação) com os filtros ativos
+      let query = supabase
+        .from('demandas')
+        .select(
+          'numero_sequencial, status, descricao, data_criacao, encaminhado_para, providencias_tomadas, categoria:categorias_demanda(nome), cidadao:cidadaos(nome, bairro, rua, numero, cidade, estado, telefone_celular, telefone_comercial, email), assessor:usuarios!demandas_assessor_id_fkey(nome)'
+        )
+        .eq('gabinete_id', userData.gabinete_id)
+        .order('data_criacao', { ascending: false });
+
+      if (filterStatus) query = query.eq('status', filterStatus);
+      if (filterDateStart) query = query.gte('data_criacao', filterDateStart);
+      if (filterDateEnd) query = query.lte('data_criacao', `${filterDateEnd}T23:59:59`);
+      if (filterSearch) {
+        const trimmed = filterSearch.trim();
+        if (/^\d+$/.test(trimmed)) {
+          query = query.eq('numero_sequencial', parseInt(trimmed, 10));
+        } else {
+          query = query.ilike('descricao', `%${trimmed}%`);
+        }
+      }
+
+      const { data } = await query;
+      if (!data || data.length === 0) return;
+
+      // Gera Excel com exceljs (importação dinâmica para não aumentar bundle do servidor)
+      const ExcelJS = (await import('exceljs')).default;
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'DemandaPro';
+      const sheet = workbook.addWorksheet('Demandas');
+
+      sheet.columns = [
+        { header: 'Nº', key: 'numero', width: 8 },
+        { header: 'Data', key: 'data', width: 14 },
+        { header: 'Status', key: 'status', width: 22 },
+        { header: 'Categoria', key: 'categoria', width: 22 },
+        { header: 'Cidadão', key: 'cidadao', width: 28 },
+        { header: 'Bairro', key: 'bairro', width: 20 },
+        { header: 'Endereço', key: 'endereco', width: 30 },
+        { header: 'Telefone', key: 'telefone', width: 16 },
+        { header: 'Encaminhado para', key: 'encaminhado', width: 25 },
+        { header: 'Assessor', key: 'assessor', width: 22 },
+        { header: 'Descrição', key: 'descricao', width: 50 },
+        { header: 'Providências', key: 'providencias', width: 40 },
+      ];
+
+      // Cabeçalho em negrito
+      sheet.getRow(1).font = { bold: true };
+      sheet.getRow(1).fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF1A3C6B' },
+      };
+      sheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+
+      const statusLabels: Record<string, string> = {
+        em_aberto: 'Em Aberto',
+        encaminhado_prefeitura: 'Encaminhado à Prefeitura',
+        em_andamento: 'Em Andamento',
+        concluido: 'Concluído',
+        arquivado: 'Arquivado',
+      };
+
+      (data as unknown as DemandaRow[]).forEach((d) => {
+        const cidadao = d.cidadao as (DemandaRow['cidadao'] & { numero?: string | null; cidade?: string; estado?: string; telefone_celular?: string | null; telefone_comercial?: string | null; email?: string | null }) | null;
+        const endereco = [
+          cidadao?.rua,
+          cidadao?.numero,
+          cidadao?.bairro,
+          cidadao?.cidade,
+          cidadao?.estado,
+        ].filter(Boolean).join(', ');
+
+        sheet.addRow({
+          numero: d.numero_sequencial,
+          data: new Date(d.data_criacao).toLocaleDateString('pt-BR'),
+          status: statusLabels[d.status] || d.status,
+          categoria: d.categoria?.nome || '',
+          cidadao: cidadao?.nome || '',
+          bairro: cidadao?.bairro || '',
+          endereco,
+          telefone: cidadao?.telefone_celular || cidadao?.telefone_comercial || '',
+          encaminhado: (d as unknown as Record<string, string>).encaminhado_para || '',
+          assessor: d.assessor?.nome || '',
+          descricao: d.descricao || '',
+          providencias: (d as unknown as Record<string, string>).providencias_tomadas || '',
+        });
+      });
+
+      // Download
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `demandas-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Erro ao exportar:', err);
+    } finally {
+      setExporting(false);
+    }
+  };
+
 
   return (
     <div className="space-y-6">
@@ -123,8 +244,17 @@ export default function DemandasPage() {
           >
             <Filter className="w-4 h-4" /> Filtros
           </button>
-          <button className="dp-btn dp-btn-outline dp-btn-sm">
-            <Download className="w-4 h-4" /> Exportar
+          <button
+            onClick={handleExport}
+            disabled={exporting}
+            className="dp-btn dp-btn-outline dp-btn-sm"
+          >
+            {exporting ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Download className="w-4 h-4" />
+            )}
+            {exporting ? 'Exportando...' : 'Exportar'}
           </button>
         </div>
       </div>

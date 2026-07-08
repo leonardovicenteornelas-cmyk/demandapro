@@ -139,7 +139,7 @@ export async function sendDemandaEmail(data: EmailDemandaData): Promise<{
     }
 
     const { error } = await resend.emails.send({
-      from: 'DemandaPro <noreply@demandapro.com.br>',
+      from: process.env.RESEND_FROM_EMAIL ?? 'DemandaPro <onboarding@resend.dev>',
       to: [data.to],
       cc: data.cc?.filter(Boolean),
       subject,

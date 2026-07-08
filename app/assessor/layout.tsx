@@ -27,17 +27,27 @@ export default function AssessorLayout({
   const checkMultiProfile = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user) {
+        router.replace('/login');
+        return;
+      }
       const { data: userData } = await supabase
         .from('usuarios')
-        .select('pode_registrar_demandas')
+        .select('pode_registrar_demandas, status_cadastro')
         .eq('id', user.id)
         .single();
+
+      // Assessor ainda não aprovado → bloqueia acesso
+      if (userData?.status_cadastro === 'pendente') {
+        router.replace('/aguardando-aprovacao');
+        return;
+      }
+
       if (userData?.pode_registrar_demandas) {
         setHasMultiProfile(true);
       }
     } catch { /* ignore */ }
-  }, [supabase]);
+  }, [supabase, router]);
 
   useEffect(() => {
     checkMultiProfile();

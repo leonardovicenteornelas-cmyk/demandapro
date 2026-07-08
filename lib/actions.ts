@@ -26,7 +26,8 @@ export async function createUser(params: {
   try {
     const supabase = await createServiceClient();
     const email = `${params.cpfDigits}@demandapro.com.br`;
-    const password = '000000';
+    // Gera senha aleatória de 6 dígitos (100000–999999)
+    const password = Math.floor(100000 + Math.random() * 900000).toString();
 
     // Check if CPF already exists
     const { data: existing } = await supabase
@@ -218,7 +219,8 @@ export async function createAssessorPendente(params: {
   try {
     const supabase = await createServiceClient();
     const email = `${params.cpfDigits}@demandapro.com.br`;
-    const password = '000000';
+    // Gera senha aleatória de 6 dígitos (100000–999999)
+    const password = Math.floor(100000 + Math.random() * 900000).toString();
 
     // Check if CPF already exists
     const { data: existing } = await supabase
