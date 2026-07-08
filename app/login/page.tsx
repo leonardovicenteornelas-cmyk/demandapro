@@ -39,26 +39,38 @@ function LoginForm() {
     e.preventDefault();
     setErrorMsg('');
 
-    if (!email.trim() || !email.includes('@')) {
-      setErrorMsg('Digite um e-mail válido.');
+    let loginEmail = email.trim();
+    if (!loginEmail) {
+      setErrorMsg('Digite seu CPF ou E-mail.');
       return;
     }
 
-    if (!senha) {
-      setErrorMsg('Digite sua senha.');
-      return;
+    if (loginEmail.includes('@')) {
+      if (!loginEmail.includes('.')) {
+        setErrorMsg('E-mail inválido.');
+        return;
+      }
+    } else {
+      const cpfDigits = loginEmail.replace(/\D/g, '');
+      if (cpfDigits.length !== 11) {
+        setErrorMsg('CPF inválido. Digite os 11 dígitos ou um e-mail.');
+        return;
+      }
+      loginEmail = `${cpfDigits}@demandapro.com.br`;
     }
+
+    setEmail(loginEmail);
 
     setLoading(true);
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
+        email: loginEmail.toLowerCase(),
         password: senha,
       });
 
       if (error) {
-        setErrorMsg('E-mail ou senha incorretos.');
+        setErrorMsg('E-mail, CPF ou senha incorretos.');
         setLoading(false);
         return;
       }
@@ -481,19 +493,19 @@ function LoginForm() {
               </h2>
 
               <form onSubmit={handleLogin} className="space-y-5">
-                {/* E-mail */}
+                {/* E-mail / CPF */}
                 <div>
                   <label htmlFor="email" className="dp-label dp-label-required">
-                    E-mail
+                    CPF ou E-mail
                   </label>
                   <input
                     id="email"
-                    type="email"
-                    placeholder="seu-email@dominio.com"
+                    type="text"
+                    placeholder="000.000.000-00 ou seu e-mail"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="dp-input"
-                    autoComplete="email"
+                    autoComplete="username"
                     disabled={loading}
                     required
                   />

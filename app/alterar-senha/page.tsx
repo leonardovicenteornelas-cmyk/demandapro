@@ -3,18 +3,21 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
+import { updateUserEmail } from '@/lib/actions';
 import { KeyRound, Eye, EyeOff, Loader2, CheckCircle, ArrowLeft } from 'lucide-react';
 
 export default function AlterarSenhaPage() {
   const router = useRouter();
   const supabase = useSupabase();
 
+  const [userId, setUserId] = useState<string>('');
   const [userEmail, setUserEmail] = useState<string>('');
   const [userRole, setUserRole] = useState<string>('');
   const [podeRegistrar, setPodeRegistrar] = useState<boolean>(false);
   const [loadingUser, setLoadingUser] = useState(true);
 
   // Form states
+  const [email, setEmail] = useState('');
   const [senhaAtual, setSenhaAtual] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
   const [confirmarNovaSenha, setConfirmarNovaSenha] = useState('');
@@ -34,7 +37,9 @@ export default function AlterarSenhaPage() {
           router.replace('/login');
           return;
         }
+        setUserId(user.id);
         setUserEmail(user.email || '');
+        setEmail(user.email || '');
 
         const { data: userData } = await supabase
           .from('usuarios')
@@ -71,28 +76,43 @@ export default function AlterarSenhaPage() {
     }
   };
 
-  const handlePasswordChange = async (e: React.FormEvent) => {
+  const handleSaveChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
     if (!senhaAtual) {
-      setErrorMsg('Digite sua senha atual.');
+      setErrorMsg('Digite sua senha atual para autorizar as alterações.');
       return;
     }
 
-    if (novaSenha.length < 6) {
-      setErrorMsg('A nova senha deve ter no mínimo 6 caracteres.');
+    const emailChanged = email.trim().toLowerCase() !== userEmail.toLowerCase();
+    const passwordChanged = !!novaSenha;
+
+    if (!emailChanged && !passwordChanged) {
+      setErrorMsg('Nenhuma alteração foi feita.');
       return;
     }
 
-    if (novaSenha === '000000') {
-      setErrorMsg('Você não pode utilizar a senha padrão "000000".');
-      return;
+    if (emailChanged) {
+      if (!email.trim() || !email.includes('@') || !email.includes('.')) {
+        setErrorMsg('Digite um e-mail válido.');
+        return;
+      }
     }
 
-    if (novaSenha !== confirmarNovaSenha) {
-      setErrorMsg('As senhas não coincidem.');
-      return;
+    if (passwordChanged) {
+      if (novaSenha.length < 6) {
+        setErrorMsg('A nova senha deve ter no mínimo 6 caracteres.');
+        return;
+      }
+      if (novaSenha === '000000') {
+        setErrorMsg('Você não pode utilizar a senha padrão "000000".');
+        return;
+      }
+      if (novaSenha !== confirmarNovaSenha) {
+        setErrorMsg('As senhas não coincidem.');
+        return;
+      }
     }
 
     setLoading(true);
@@ -110,15 +130,27 @@ export default function AlterarSenhaPage() {
         return;
       }
 
-      // 2. Atualizar para a nova senha
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: novaSenha,
-      });
+      // 2. Atualizar e-mail se necessário
+      if (emailChanged) {
+        const emailResult = await updateUserEmail(userId, email.trim());
+        if (!emailResult.success) {
+          setErrorMsg(`Erro ao atualizar e-mail: ${emailResult.error}`);
+          setLoading(false);
+          return;
+        }
+      }
 
-      if (updateError) {
-        setErrorMsg(`Erro ao atualizar senha: ${updateError.message}`);
-        setLoading(false);
-        return;
+      // 3. Atualizar para a nova senha se preenchida
+      if (passwordChanged) {
+        const { error: updateError } = await supabase.auth.updateUser({
+          password: novaSenha,
+        });
+
+        if (updateError) {
+          setErrorMsg(`Erro ao atualizar senha: ${updateError.message}`);
+          setLoading(false);
+          return;
+        }
       }
 
       setSuccess(true);
@@ -126,7 +158,7 @@ export default function AlterarSenhaPage() {
         router.push(getBackLink());
       }, 2500);
     } catch {
-      setErrorMsg('Erro de conexão ao alterar a senha. Tente novamente.');
+      setErrorMsg('Erro de conexão ao salvar alterações. Tente novamente.');
     } finally {
       setLoading(false);
     }
@@ -161,7 +193,7 @@ export default function AlterarSenhaPage() {
                 <CheckCircle className="w-8 h-8" style={{ color: '#047857' }} />
               </div>
               <h2 className="text-xl font-bold" style={{ color: '#0F172A' }}>
-                Senha alterada com sucesso!
+                Alterações salvas com sucesso!
               </h2>
               <p className="text-sm" style={{ color: '#64748B' }}>
                 Redirecionando você de volta para o painel...
@@ -176,97 +208,114 @@ export default function AlterarSenhaPage() {
                 </div>
                 <div>
                   <h1 className="text-lg font-bold" style={{ color: '#0F172A' }}>
-                    Alterar Senha
+                    Alterar Senha e E-mail
                   </h1>
                   <p className="text-xs" style={{ color: '#64748B' }}>
-                    Altere sua senha de acesso ao sistema
+                    Atualize seus dados de acesso ao sistema
                   </p>
                 </div>
               </div>
 
-              <form onSubmit={handlePasswordChange} className="space-y-4">
-                {/* E-mail (Somente leitura para contexto) */}
+              <form onSubmit={handleSaveChanges} className="space-y-4">
+                {/* E-mail */}
                 <div>
-                  <label className="dp-label">E-mail da Conta</label>
+                  <label htmlFor="email" className="dp-label dp-label-required">E-mail da Conta</label>
                   <input
-                    type="text"
-                    value={userEmail}
-                    className="dp-input bg-gray-50 cursor-not-allowed"
-                    disabled
-                  />
-                </div>
-
-                {/* Senha Atual */}
-                <div>
-                  <label htmlFor="senha-atual" className="dp-label dp-label-required">
-                    Senha Atual
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="senha-atual"
-                      type={showSenhaAtual ? 'text' : 'password'}
-                      placeholder="Digite sua senha atual"
-                      value={senhaAtual}
-                      onChange={(e) => setSenhaAtual(e.target.value)}
-                      className="dp-input pr-12"
-                      disabled={loading}
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowSenhaAtual(!showSenhaAtual)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded"
-                      style={{ color: '#94A3B8' }}
-                      tabIndex={-1}
-                    >
-                      {showSenhaAtual ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Nova Senha */}
-                <div>
-                  <label htmlFor="nova-senha" className="dp-label dp-label-required">
-                    Nova Senha
-                  </label>
-                  <div className="relative">
-                    <input
-                      id="nova-senha"
-                      type={showNovaSenha ? 'text' : 'password'}
-                      placeholder="Mínimo 6 caracteres"
-                      value={novaSenha}
-                      onChange={(e) => setNovaSenha(e.target.value)}
-                      className="dp-input pr-12"
-                      disabled={loading}
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNovaSenha(!showNovaSenha)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded"
-                      style={{ color: '#94A3B8' }}
-                      tabIndex={-1}
-                    >
-                      {showNovaSenha ? <EyeOff size={18} /> : <Eye size={18} />}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Confirmar Nova Senha */}
-                <div>
-                  <label htmlFor="confirmar-nova-senha" className="dp-label dp-label-required">
-                    Confirmar Nova Senha
-                  </label>
-                  <input
-                    id="confirmar-nova-senha"
-                    type={showNovaSenha ? 'text' : 'password'}
-                    placeholder="Repita a nova senha"
-                    value={confirmarNovaSenha}
-                    onChange={(e) => setConfirmarNovaSenha(e.target.value)}
+                    id="email"
+                    type="email"
+                    placeholder="seu-email@dominio.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     className="dp-input"
                     disabled={loading}
                     required
                   />
+                  {userEmail.endsWith('@demandapro.com.br') && (
+                    <p className="text-xs mt-1 font-medium text-amber-600">
+                      ⚠️ Você está utilizando um e-mail temporário do sistema. Cadastre seu e-mail real para habilitar a recuperação de senha.
+                    </p>
+                  )}
+                </div>
+
+                <div className="border-t border-gray-100 my-4 pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-3">
+                    Alterar Senha (Opcional)
+                  </p>
+
+                  <div className="space-y-4">
+                    {/* Nova Senha */}
+                    <div>
+                      <label htmlFor="nova-senha" className="dp-label">
+                        Nova Senha
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="nova-senha"
+                          type={showNovaSenha ? 'text' : 'password'}
+                          placeholder="Mínimo 6 caracteres"
+                          value={novaSenha}
+                          onChange={(e) => setNovaSenha(e.target.value)}
+                          className="dp-input pr-12"
+                          disabled={loading}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNovaSenha(!showNovaSenha)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded"
+                          style={{ color: '#94A3B8' }}
+                          tabIndex={-1}
+                        >
+                          {showNovaSenha ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Confirmar Nova Senha */}
+                    <div>
+                      <label htmlFor="confirmar-nova-senha" className="dp-label">
+                        Confirmar Nova Senha
+                      </label>
+                      <input
+                        id="confirmar-nova-senha"
+                        type={showNovaSenha ? 'text' : 'password'}
+                        placeholder="Repita a nova senha"
+                        value={confirmarNovaSenha}
+                        onChange={(e) => setConfirmarNovaSenha(e.target.value)}
+                        className="dp-input"
+                        disabled={loading}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t border-gray-100 my-4 pt-4">
+                  {/* Senha Atual */}
+                  <div>
+                    <label htmlFor="senha-atual" className="dp-label dp-label-required">
+                      Senha Atual
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="senha-atual"
+                        type={showSenhaAtual ? 'text' : 'password'}
+                        placeholder="Confirme sua senha atual para salvar"
+                        value={senhaAtual}
+                        onChange={(e) => setSenhaAtual(e.target.value)}
+                        className="dp-input pr-12"
+                        disabled={loading}
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSenhaAtual(!showSenhaAtual)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded"
+                        style={{ color: '#94A3B8' }}
+                        tabIndex={-1}
+                      >
+                        {showSenhaAtual ? <EyeOff size={18} /> : <Eye size={18} />}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {errorMsg && (
@@ -288,10 +337,10 @@ export default function AlterarSenhaPage() {
                   {loading ? (
                     <>
                       <Loader2 className="w-5 h-5 animate-spin" />
-                      Alterando...
+                      Salvando...
                     </>
                   ) : (
-                    'Salvar Nova Senha'
+                    'Salvar Alterações'
                   )}
                 </button>
               </form>

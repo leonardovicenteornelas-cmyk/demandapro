@@ -856,3 +856,49 @@ export async function saveParametrosOficio(params: {
     };
   }
 }
+
+interface UpdateEmailResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Atualiza o e-mail de um usuário no Supabase Auth + tabela usuarios.
+ * Como o usuário comum não tem permissão RLS para UPDATE, usamos o service_role.
+ */
+export async function updateUserEmail(
+  userId: string,
+  newEmail: string
+): Promise<UpdateEmailResult> {
+  try {
+    const supabase = await createServiceClient();
+    const email = newEmail.trim().toLowerCase();
+
+    // 1. Atualiza no Auth
+    const { error: authError } = await supabase.auth.admin.updateUserById(userId, {
+      email,
+      email_confirm: true, // Auto-confirma
+    });
+
+    if (authError) {
+      return { success: false, error: `Erro no Auth: ${authError.message}` };
+    }
+
+    // 2. Atualiza no Banco
+    const { error: dbError } = await supabase
+      .from('usuarios')
+      .update({ email })
+      .eq('id', userId);
+
+    if (dbError) {
+      return { success: false, error: `Erro no Banco: ${dbError.message}` };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: `Erro de conexão: ${err instanceof Error ? err.message : 'Desconhecido'}`,
+    };
+  }
+}
