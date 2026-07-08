@@ -1,8 +1,8 @@
-'use client';
+﻿'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
-import { updateUserRole } from '@/lib/actions';
+import { updateUserRole, toggleUserStatus } from '@/lib/actions';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -15,6 +15,8 @@ import {
   ClipboardList,
   Briefcase,
   Crown,
+  PowerOff,
+  Power,
 } from 'lucide-react';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -52,6 +54,7 @@ interface UsuarioRow {
   ativo: boolean;
   status_cadastro: string;
   pode_registrar_demandas: boolean;
+  perfis: string[];
   gabinete: { nome_vereador: string } | null;
 }
 
@@ -169,6 +172,28 @@ const defaultPermissions: Record<string, Record<string, Permission>> = {
   },
 };
 
+// ─── Helpers — derive legacy role/podeRegistrar from perfis array ──────────────
+
+function deriveRoleFromPerfis(perfis: string[]): {
+  role: 'master' | 'admin_principal' | 'admin_gestor' | 'assessor';
+  podeRegistrar: boolean;
+} {
+  if (perfis.includes('master')) return { role: 'master', podeRegistrar: false };
+
+  const hasChefe = perfis.includes('chefe');
+  const hasInt   = perfis.includes('assessor_int');
+  const hasExt   = perfis.includes('assessor_ext');
+
+  if (hasChefe && hasInt && hasExt) return { role: 'admin_gestor', podeRegistrar: true };
+  if (hasChefe && hasInt)           return { role: 'admin_principal', podeRegistrar: true };
+  if (hasChefe && hasExt)           return { role: 'admin_gestor', podeRegistrar: false };
+  if (hasChefe)                     return { role: 'admin_principal', podeRegistrar: false };
+  if (hasInt)                       return { role: 'assessor', podeRegistrar: true };
+  if (hasExt)                       return { role: 'assessor', podeRegistrar: false };
+
+  return { role: 'assessor', podeRegistrar: false };
+}
+
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
 function AccessIcon({ level, note }: { level: AccessLevel; note?: string }) {
@@ -212,6 +237,7 @@ export default function AcessosPage() {
   const [loadingUsers, setLoadingUsers] = useState(true);
   const [userSearch, setUserSearch] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+  const [togglingStatusId, setTogglingStatusId] = useState<string | null>(null);
   const [toast, setToast] = useState('');
   const [toastError, setToastError] = useState(false);
 
@@ -235,10 +261,16 @@ export default function AcessosPage() {
     try {
       const { data, error } = await supabase
         .from('usuarios')
-        .select('id, nome, cpf, email, role, ativo, status_cadastro, pode_registrar_demandas, gabinete:gabinetes(nome_vereador)')
+        .select('id, nome, cpf, email, role, ativo, status_cadastro, pode_registrar_demandas, perfis, gabinete:gabinetes(nome_vereador)')
         .order('nome', { ascending: true });
       if (error) throw error;
-      setUsuarios((data as unknown as UsuarioRow[]) || []);
+
+      // Garante perfis sempre é um array (fallback enquanto migration não rodou)
+      const rows = ((data as unknown as UsuarioRow[]) || []).map(u => ({
+        ...u,
+        perfis: Array.isArray((u as any).perfis) ? (u as any).perfis : [],
+      }));
+      setUsuarios(rows);
     } catch (err: any) {
       showToast(err.message || 'Erro ao carregar usuários', true);
     } finally {
@@ -266,46 +298,28 @@ export default function AcessosPage() {
     showToast('Permissão atualizada!');
   };
 
-  // Check if profile is active for user
-  const checkUserProfileActive = (u: UsuarioRow, profileId: string): boolean => {
-    if (profileId === 'master') return u.role === 'master';
-    if (profileId === 'chefe') return u.role === 'admin_principal' || u.role === 'admin_gestor';
-    if (profileId === 'assessor_int') return u.pode_registrar_demandas === true && u.role !== 'master';
-    if (profileId === 'assessor_ext') return (u.role === 'assessor' && !u.pode_registrar_demandas) || u.role === 'admin_gestor';
-    return false;
-  };
-
-  // Toggle user profile
+  // Toggle user profile — any combination allowed, no mutual exclusivity
   const handleToggleProfile = async (u: UsuarioRow, profileId: string, checked: boolean) => {
     setUpdatingUserId(u.id);
-    let currentChefe = u.role === 'admin_principal' || u.role === 'admin_gestor';
-    let currentAssessorInt = u.pode_registrar_demandas === true && u.role !== 'master';
-    let currentAssessorExt = (u.role === 'assessor' && !u.pode_registrar_demandas) || u.role === 'admin_gestor';
-    let newRole = u.role as 'master' | 'admin_principal' | 'admin_gestor' | 'assessor';
-    let newPodeRegistrar = !!u.pode_registrar_demandas;
 
-    if (profileId === 'master') {
-      newRole = checked ? 'master' : 'assessor';
-      newPodeRegistrar = false;
+    let newPerfis: string[];
+    if (checked) {
+      newPerfis = u.perfis.includes(profileId) ? u.perfis : [...u.perfis, profileId];
     } else {
-      if (profileId === 'chefe') currentChefe = checked;
-      if (profileId === 'assessor_int') { currentAssessorInt = checked; if (checked) currentAssessorExt = true; }
-      if (profileId === 'assessor_ext') { currentAssessorExt = checked; if (!checked) currentAssessorInt = false; }
-      if (currentChefe) {
-        if (currentAssessorInt && currentAssessorExt) { newRole = 'admin_gestor'; newPodeRegistrar = true; }
-        else if (currentAssessorInt) { newRole = 'admin_principal'; newPodeRegistrar = true; }
-        else if (currentAssessorExt) { newRole = 'admin_gestor'; newPodeRegistrar = false; }
-        else { newRole = 'admin_principal'; newPodeRegistrar = false; }
-      } else {
-        if (currentAssessorInt) { newRole = 'assessor'; newPodeRegistrar = true; }
-        else { newRole = 'assessor'; newPodeRegistrar = false; }
-      }
+      newPerfis = u.perfis.filter(p => p !== profileId);
+      if (newPerfis.length === 0) newPerfis = ['assessor_ext'];
     }
 
+    const { role: newRole, podeRegistrar } = deriveRoleFromPerfis(newPerfis);
+
     try {
-      const result = await updateUserRole(u.id, newRole, newPodeRegistrar);
+      const result = await updateUserRole(u.id, newRole, podeRegistrar, newPerfis);
       if (result.success) {
-        setUsuarios(prev => prev.map(usr => usr.id === u.id ? { ...usr, role: newRole, pode_registrar_demandas: newPodeRegistrar } : usr));
+        setUsuarios(prev => prev.map(usr =>
+          usr.id === u.id
+            ? { ...usr, role: newRole, pode_registrar_demandas: podeRegistrar, perfis: newPerfis }
+            : usr
+        ));
         showToast(`Perfis de ${u.nome} atualizados!`);
       } else {
         showToast(result.error || 'Erro ao atualizar', true);
@@ -317,13 +331,34 @@ export default function AcessosPage() {
     }
   };
 
+  // Toggle user active/inactive status
+  const handleToggleStatus = async (u: UsuarioRow) => {
+    setTogglingStatusId(u.id);
+    const novoAtivo = !u.ativo;
+    try {
+      const result = await toggleUserStatus(u.id, novoAtivo);
+      if (result.success) {
+        setUsuarios(prev => prev.map(usr =>
+          usr.id === u.id
+            ? { ...usr, ativo: novoAtivo, status_cadastro: novoAtivo ? 'ativo' : 'inativo' }
+            : usr
+        ));
+        showToast(`${u.nome} ${novoAtivo ? 'ativado' : 'inativado'} com sucesso!`);
+      } else {
+        showToast(result.error || 'Erro ao alterar status', true);
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Erro', true);
+    } finally {
+      setTogglingStatusId(null);
+    }
+  };
+
   const filteredUsers = usuarios.filter(u => {
     if (!userSearch) return true;
     const term = userSearch.toLowerCase();
     return u.nome.toLowerCase().includes(term) || u.email?.toLowerCase().includes(term) || u.cpf.includes(userSearch.replace(/\D/g, ''));
   });
-
-
 
   return (
     <div className="space-y-4">
@@ -340,7 +375,6 @@ export default function AcessosPage() {
           </div>
         </div>
       </div>
-
 
       {/* ── Info banner ─────────────────────────────────────────────────────── */}
       <div
@@ -482,21 +516,25 @@ export default function AcessosPage() {
           <div className="divide-y" style={{ borderColor: '#F8FAFC' }}>
             {filteredUsers.map(u => {
               const isUpdating = updatingUserId === u.id;
+              const isTogglingStatus = togglingStatusId === u.id;
+              const isPendente = u.status_cadastro === 'pendente';
+
               return (
                 <div
                   key={u.id}
                   className="px-5 py-3 flex flex-col lg:flex-row lg:items-center gap-3 hover:bg-slate-50/70 transition-colors"
+                  style={{ opacity: u.ativo ? 1 : 0.6 }}
                 >
                   {/* User info */}
                   <div className="flex items-center gap-2.5 min-w-0 lg:w-56 flex-shrink-0">
                     <div
                       className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0"
                       style={{
-                        background: u.role === 'master'
+                        background: u.perfis.includes('master')
                           ? 'linear-gradient(135deg, #D48B10, #F5A623)'
-                          : u.role === 'admin_principal' || u.role === 'admin_gestor'
+                          : u.perfis.includes('chefe')
                           ? 'linear-gradient(135deg, #6D28D9, #8B5CF6)'
-                          : u.pode_registrar_demandas
+                          : u.perfis.includes('assessor_int')
                           ? 'linear-gradient(135deg, #047857, #10B981)'
                           : 'linear-gradient(135deg, #475569, #64748B)',
                         color: 'white',
@@ -517,7 +555,7 @@ export default function AcessosPage() {
                     <p className="text-xs font-mono" style={{ color: '#94A3B8' }}>{u.cpf}</p>
                   </div>
 
-                  {/* Profile checkboxes with colored pills */}
+                  {/* Profile checkboxes — qualquer combinação permitida */}
                   <div className="flex-1">
                     {isUpdating ? (
                       <div className="flex items-center gap-2 text-xs" style={{ color: '#3B82F6' }}>
@@ -527,15 +565,12 @@ export default function AcessosPage() {
                     ) : (
                       <div className="flex flex-wrap gap-2">
                         {profiles.map(profile => {
-                          const isActive = checkUserProfileActive(u, profile.id);
-                          const isDisabledOther = u.role === 'master' && profile.id !== 'master';
+                          const isActive = u.perfis.includes(profile.id);
                           const Icon = profile.icon;
                           return (
                             <label
                               key={profile.id}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all select-none border ${
-                                isDisabledOther ? 'opacity-30 cursor-not-allowed' : 'hover:opacity-90 active:scale-95'
-                              }`}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all select-none border hover:opacity-90 active:scale-95"
                               style={
                                 isActive
                                   ? {
@@ -555,7 +590,6 @@ export default function AcessosPage() {
                                 type="checkbox"
                                 className="sr-only"
                                 checked={isActive}
-                                disabled={isDisabledOther}
                                 onChange={e => handleToggleProfile(u, profile.id, e.target.checked)}
                               />
                               <Icon className="w-3 h-3" />
@@ -573,20 +607,51 @@ export default function AcessosPage() {
                     )}
                   </div>
 
-                  {/* Status badge */}
-                  <div className="flex-shrink-0">
+                  {/* Status badge + toggle button */}
+                  <div className="flex items-center gap-2 flex-shrink-0">
                     <span
                       className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide"
                       style={
-                        u.status_cadastro === 'pendente'
+                        isPendente
                           ? { background: 'rgba(245,166,35,0.15)', color: '#D97706', border: '1px solid rgba(245,166,35,0.3)' }
                           : u.ativo
                           ? { background: 'rgba(16,185,129,0.12)', color: '#059669', border: '1px solid rgba(16,185,129,0.25)' }
                           : { background: 'rgba(239,68,68,0.1)', color: '#DC2626', border: '1px solid rgba(239,68,68,0.2)' }
                       }
                     >
-                      {u.status_cadastro === 'pendente' ? 'Pendente' : u.ativo ? 'Ativo' : 'Inativo'}
+                      {isPendente ? 'Pendente' : u.ativo ? 'Ativo' : 'Inativo'}
                     </span>
+
+                    {/* Ativar / Inativar — não disponível para pendentes */}
+                    {!isPendente && (
+                      <button
+                        onClick={() => handleToggleStatus(u)}
+                        disabled={isTogglingStatus}
+                        title={u.ativo ? 'Inativar usuário' : 'Reativar usuário'}
+                        className="w-7 h-7 rounded-lg flex items-center justify-center transition-all border hover:scale-105 active:scale-95"
+                        style={
+                          u.ativo
+                            ? {
+                                background: 'rgba(239,68,68,0.08)',
+                                borderColor: 'rgba(239,68,68,0.2)',
+                                color: '#DC2626',
+                              }
+                            : {
+                                background: 'rgba(16,185,129,0.08)',
+                                borderColor: 'rgba(16,185,129,0.2)',
+                                color: '#059669',
+                              }
+                        }
+                      >
+                        {isTogglingStatus ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : u.ativo ? (
+                          <PowerOff className="w-3.5 h-3.5" />
+                        ) : (
+                          <Power className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
               );

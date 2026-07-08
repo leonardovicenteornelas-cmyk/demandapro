@@ -19,6 +19,7 @@ import {
   ArrowLeftRight,
   ShieldCheck,
   KeyRound,
+  Inbox,
 } from 'lucide-react';
 import EmailWarningBanner from '@/app/components/EmailWarningBanner';
 
@@ -31,6 +32,7 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { href: '/admin/dashboard',    label: 'Dashboard',     icon: LayoutDashboard, roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
+  { href: '/admin/gestao-demandas', label: 'Gestão de Demandas', icon: Inbox, roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
   { href: '/admin/demandas',     label: 'Demandas',      icon: ClipboardList },
   { href: '/admin/cidadaos',     label: 'Cidadãos',      icon: UserSearch },
   { href: '/admin/assessores',   label: 'Assessores',    icon: Users,           roles: ['admin_principal', 'admin_gestor'] },

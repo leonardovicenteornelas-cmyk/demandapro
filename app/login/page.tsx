@@ -233,7 +233,7 @@ function LoginForm() {
 
       const { data: userData, error: dbError } = await supabase
         .from('usuarios')
-        .select('role, status_cadastro, pode_registrar_demandas')
+        .select('role, status_cadastro, pode_registrar_demandas, perfis')
         .eq('id', activeUser.id)
         .single();
 
@@ -252,25 +252,38 @@ function LoginForm() {
       if (redirect) {
         router.push(redirect);
       } else {
-        switch (userData.role) {
-          case 'master':
-            router.push('/master/painel');
-            break;
-          case 'admin_principal':
-            router.push('/selecionar-perfil');
-            break;
-          case 'admin_gestor':
-            router.push('/admin/dashboard');
-            break;
-          case 'assessor':
-            if (userData.pode_registrar_demandas) {
+        const perfis: string[] = Array.isArray(userData.perfis) ? userData.perfis : [];
+
+        // 2+ perfis → tela de seleção
+        if (perfis.length >= 2) {
+          router.push('/selecionar-perfil');
+        } else if (perfis.length === 1) {
+          // 1 perfil → vai direto para o módulo
+          const perfil = perfis[0];
+          if (perfil === 'master')       router.push('/master/painel');
+          else if (perfil === 'chefe')   router.push('/admin/dashboard');
+          else if (perfil === 'assessor_int') router.push('/admin/dashboard');
+          else                           router.push('/assessor');
+        } else {
+          // Fallback para dados sem coluna perfis ainda (compatibilidade)
+          switch (userData.role) {
+            case 'master':
+              router.push('/master/painel');
+              break;
+            case 'admin_principal':
+            case 'admin_gestor':
               router.push('/selecionar-perfil');
-            } else {
-              router.push('/assessor');
-            }
-            break;
-          default:
-            router.push('/');
+              break;
+            case 'assessor':
+              if (userData.pode_registrar_demandas) {
+                router.push('/selecionar-perfil');
+              } else {
+                router.push('/assessor');
+              }
+              break;
+            default:
+              router.push('/');
+          }
         }
       }
       router.refresh();

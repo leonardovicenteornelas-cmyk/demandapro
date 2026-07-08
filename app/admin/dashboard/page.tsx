@@ -15,6 +15,7 @@ import {
   X,
   MapPin,
   Calendar,
+  Award,
 } from 'lucide-react';
 import Link from 'next/link';
 import { DEMANDA_STATUS_CONFIG, type DemandaStatus } from '@/lib/types';
@@ -42,6 +43,18 @@ interface CategoriaCount {
   count: number;
 }
 
+interface AssessorProductivity {
+  id: string;
+  nome: string;
+  role: string;
+  total: number;
+  emAberto: number;
+  emAndamento: number;
+  concluidas: number;
+  arquivadas: number;
+  taxaConclusao: number;
+}
+
 type StatCardType = 'em_aberto' | 'em_andamento' | 'concluidas' | 'total_mes';
 
 export default function AdminDashboardPage() {
@@ -53,6 +66,8 @@ export default function AdminDashboardPage() {
   });
   const [recentes, setRecentes] = useState<DemandaRecente[]>([]);
   const [porCategoria, setPorCategoria] = useState<CategoriaCount[]>([]);
+  const [assessorProd, setAssessorProd] = useState<AssessorProductivity[]>([]);
+  const [userRole, setUserRole] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   // Drill-down state
@@ -70,18 +85,26 @@ export default function AdminDashboardPage() {
 
       const { data: userData } = await supabase
         .from('usuarios')
-        .select('gabinete_id')
+        .select('gabinete_id, role')
         .eq('id', user.id)
         .single();
 
       if (!userData?.gabinete_id) return;
       const gid = userData.gabinete_id;
       setGabineteId(gid);
+      setUserRole(userData.role);
 
-      // Query única: busca demandas com categoria (para stats + gráfico)
+      // Busca usuários do gabinete para produtividade
+      const { data: cabinetUsers } = await supabase
+        .from('usuarios')
+        .select('id, nome, role')
+        .eq('gabinete_id', gid)
+        .eq('ativo', true);
+
+      // Query única: busca demandas com categoria e assessor_id (para stats + gráfico + produtividade)
       const { data: allDemandas } = await supabase
         .from('demandas')
-        .select('status, data_criacao, categoria:categorias_demanda(nome)')
+        .select('status, data_criacao, assessor_id, categoria:categorias_demanda(nome)')
         .eq('gabinete_id', gid);
 
       const now = new Date();
@@ -96,6 +119,34 @@ export default function AdminDashboardPage() {
         concluidas: ds.filter((d) => d.status === 'concluido').length,
         totalMes: ds.filter((d) => d.data_criacao >= firstOfMonth).length,
       });
+
+      // Calcula produtividade por assessor
+      const usersList = cabinetUsers || [];
+      const productivity: AssessorProductivity[] = usersList
+        .filter(u => u.role === 'assessor' || u.role === 'admin_gestor')
+        .map(u => {
+          const uDemands = ds.filter(d => d.assessor_id === u.id);
+          const total = uDemands.length;
+          const emAberto = uDemands.filter(d => d.status === 'em_aberto').length;
+          const emAndamento = uDemands.filter(d => ['encaminhado_prefeitura', 'em_andamento'].includes(d.status)).length;
+          const concluidas = uDemands.filter(d => d.status === 'concluido').length;
+          const arquivadas = uDemands.filter(d => d.status === 'arquivado').length;
+          const taxaConclusao = total > 0 ? Math.round((concluidas / total) * 100) : 0;
+          return {
+            id: u.id,
+            nome: u.nome,
+            role: u.role,
+            total,
+            emAberto,
+            emAndamento,
+            concluidas,
+            arquivadas,
+            taxaConclusao,
+          };
+        })
+        .sort((a, b) => b.total - a.total);
+
+      setAssessorProd(productivity);
 
       // Recent demands
       const { data: recentData } = await supabase
@@ -513,6 +564,104 @@ export default function AdminDashboardPage() {
           )}
         </div>
       </div>
+
+      {/* Seção de Produtividade dos Assessores */}
+      {(userRole === 'admin_principal' || userRole === 'admin_gestor') && (
+        <div className="dp-card p-6 animate-fade-in-up stagger-4">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-base font-semibold flex items-center gap-2" style={{ color: '#0F172A' }}>
+              <Award className="w-5 h-5 text-amber-500" />
+              Produtividade dos Assessores
+            </h2>
+            <span className="text-xs" style={{ color: '#64748B' }}>
+              Ordenado por total de demandas
+            </span>
+          </div>
+
+          {assessorProd.length === 0 ? (
+            <div className="text-center py-8">
+              <Users className="w-10 h-10 mx-auto mb-2" style={{ color: '#CBD5E1' }} />
+              <p className="text-sm" style={{ color: '#94A3B8' }}>Nenhum assessor ativo no gabinete.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {assessorProd.map((ap, index) => {
+                // Estilos para posições de destaque no ranking
+                let rankBadgeBg = 'rgba(148, 163, 184, 0.1)';
+                let rankBadgeColor = '#64748B';
+                if (index === 0) {
+                  rankBadgeBg = '#FEF3C7'; // Ouro
+                  rankBadgeColor = '#D97706';
+                } else if (index === 1) {
+                  rankBadgeBg = '#F1F5F9'; // Prata
+                  rankBadgeColor = '#475569';
+                } else if (index === 2) {
+                  rankBadgeBg = '#FFEDD5'; // Bronze
+                  rankBadgeColor = '#EA580C';
+                }
+
+                return (
+                  <div
+                    key={ap.id}
+                    className="p-4 rounded-xl border relative overflow-hidden transition-all hover:shadow-md hover:scale-[1.01]"
+                    style={{ borderColor: '#E2E8F0', background: 'white' }}
+                  >
+                    {/* Medalha / Posição do Ranking */}
+                    <div
+                      className="absolute top-4 right-4 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
+                      style={{ background: rankBadgeBg, color: rankBadgeColor }}
+                    >
+                      #{index + 1}
+                    </div>
+
+                    <div className="pr-8">
+                      <p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>
+                        {ap.nome}
+                      </p>
+                      <p className="text-xs capitalize" style={{ color: '#94A3B8' }}>
+                        {ap.role === 'admin_gestor' ? 'Administrador Interno' : 'Assessor'}
+                      </p>
+                    </div>
+
+                    {/* Resumo de Contadores */}
+                    <div className="grid grid-cols-3 gap-2 my-4 text-center">
+                      <div className="p-2 rounded-lg" style={{ background: '#F8FAFC' }}>
+                        <p className="text-[10px] font-medium" style={{ color: '#64748B' }}>Total</p>
+                        <p className="text-sm font-bold" style={{ color: '#0F172A' }}>{ap.total}</p>
+                      </div>
+                      <div className="p-2 rounded-lg" style={{ background: '#DBEAFE' }}>
+                        <p className="text-[10px] font-medium" style={{ color: '#1D4ED8' }}>Andamento</p>
+                        <p className="text-sm font-bold" style={{ color: '#1D4ED8' }}>{ap.emAndamento}</p>
+                      </div>
+                      <div className="p-2 rounded-lg" style={{ background: '#D1FAE5' }}>
+                        <p className="text-[10px] font-medium" style={{ color: '#047857' }}>Concluídas</p>
+                        <p className="text-sm font-bold" style={{ color: '#047857' }}>{ap.concluidas}</p>
+                      </div>
+                    </div>
+
+                    {/* Taxa de Conclusão */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-xs">
+                        <span style={{ color: '#64748B' }}>Taxa de Conclusão</span>
+                        <span className="font-semibold" style={{ color: '#0F172A' }}>{ap.taxaConclusao}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: '#F1F5F9' }}>
+                        <div
+                          className="h-full rounded-full transition-all duration-500"
+                          style={{
+                            width: `${ap.taxaConclusao}%`,
+                            background: ap.taxaConclusao > 50 ? '#10B981' : '#F59E0B',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

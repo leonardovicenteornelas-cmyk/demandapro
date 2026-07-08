@@ -172,13 +172,15 @@ interface UpdateRoleResult {
 }
 
 /**
- * Atualiza o role (perfil) de um usuário existente.
+ * Atualiza os perfis de um usuário existente.
+ * Salva o array `perfis` e mantém role/pode_registrar_demandas sincronizados para compatibilidade.
  * Só pode ser chamado pelo Master.
  */
 export async function updateUserRole(
   userId: string,
   newRole: 'master' | 'admin_principal' | 'admin_gestor' | 'assessor',
-  podeRegistrarDemandas?: boolean
+  podeRegistrarDemandas?: boolean,
+  perfis?: string[]
 ): Promise<UpdateRoleResult> {
   try {
     const supabase = await createServiceClient();
@@ -186,10 +188,40 @@ export async function updateUserRole(
     if (podeRegistrarDemandas !== undefined) {
       updateData.pode_registrar_demandas = podeRegistrarDemandas;
     }
+    if (perfis !== undefined) {
+      updateData.perfis = perfis;
+    }
 
     const { error } = await supabase
       .from('usuarios')
       .update(updateData)
+      .eq('id', userId);
+
+    if (error) return { success: false, error: `Erro: ${error.message}` };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: `Erro: ${err instanceof Error ? err.message : 'Desconhecido'}` };
+  }
+}
+
+interface ToggleStatusResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Ativa ou inativa um usuário.
+ * Usuários inativos não conseguem logar (status_cadastro = 'inativo' / 'ativo').
+ */
+export async function toggleUserStatus(
+  userId: string,
+  ativo: boolean
+): Promise<ToggleStatusResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('usuarios')
+      .update({ ativo, status_cadastro: ativo ? 'ativo' : 'inativo' })
       .eq('id', userId);
 
     if (error) return { success: false, error: `Erro: ${error.message}` };

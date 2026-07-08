@@ -59,6 +59,8 @@ export interface Usuario {
   role: UserRole;
   gabinete_id: string | null;
   pode_registrar_demandas: boolean;
+  /** Array de perfis ativos: 'master' | 'chefe' | 'assessor_int' | 'assessor_ext' */
+  perfis: string[];
   ativo: boolean;
   ultimo_login: string | null;
   created_at: string;

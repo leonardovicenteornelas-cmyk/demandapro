@@ -10,10 +10,13 @@ import {
   Loader2,
   LogOut,
   Building2,
+  Crown,
+  Briefcase,
 } from 'lucide-react';
 
-interface ProfileCard {
-  id: string;
+// ─── Profile card definitions ─────────────────────────────────────────────────
+
+const PROFILE_CARDS: Record<string, {
   icon: React.ElementType;
   label: string;
   description: string;
@@ -22,14 +25,57 @@ interface ProfileCard {
   glowColor: string;
   borderHover: string;
   shadowHover: string;
-}
+}> = {
+  master: {
+    icon: Crown,
+    label: 'Master',
+    description: 'Gestão global de câmaras, gabinetes e usuários',
+    href: '/master/painel',
+    gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
+    glowColor: 'rgba(245, 166, 35, 0.3)',
+    borderHover: 'rgba(245, 166, 35, 0.4)',
+    shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
+  },
+  chefe: {
+    icon: Building2,
+    label: 'Chefe de Gabinete',
+    description: 'Painel completo de gestão, relatórios e configurações',
+    href: '/admin/dashboard',
+    gradient: 'linear-gradient(135deg, #5B21B6, #8B5CF6)',
+    glowColor: 'rgba(139, 92, 246, 0.3)',
+    borderHover: 'rgba(139, 92, 246, 0.4)',
+    shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(139, 92, 246, 0.1)',
+  },
+  assessor_int: {
+    icon: ClipboardList,
+    label: 'Assessor Interno',
+    description: 'Registrar e acompanhar demandas do gabinete',
+    href: '/admin/dashboard',
+    gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
+    glowColor: 'rgba(59, 130, 246, 0.3)',
+    borderHover: 'rgba(59, 130, 246, 0.4)',
+    shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)',
+  },
+  assessor_ext: {
+    icon: Briefcase,
+    label: 'Assessor de Campo',
+    description: 'Abertura e registro rápido de novas demandas',
+    href: '/assessor',
+    gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
+    glowColor: 'rgba(245, 166, 35, 0.3)',
+    borderHover: 'rgba(245, 166, 35, 0.4)',
+    shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
+  },
+};
+
+// Ordem de exibição dos cards
+const PROFILE_ORDER = ['master', 'chefe', 'assessor_int', 'assessor_ext'];
 
 export default function SelecionarPerfilPage() {
   const router = useRouter();
   const supabase = useSupabase();
   const [nomeUsuario, setNomeUsuario] = useState('');
-  const [role, setRole] = useState('');
-  const [podeRegistrarDemandas, setPodeRegistrarDemandas] = useState(false);
+  const [perfisAtivos, setPerfisAtivos] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -45,7 +91,7 @@ export default function SelecionarPerfilPage() {
 
         const { data: userData } = await supabase
           .from('usuarios')
-          .select('nome, role, pode_registrar_demandas, status_cadastro')
+          .select('nome, role, pode_registrar_demandas, status_cadastro, perfis')
           .eq('id', user.id)
           .single();
 
@@ -54,39 +100,38 @@ export default function SelecionarPerfilPage() {
           return;
         }
 
-        // Pending users cannot be here
+        // Pendente: redireciona
         if (userData.status_cadastro === 'pendente') {
           router.replace('/aguardando-aprovacao');
           return;
         }
 
-        // Assessor de Campo puro: vai direto para /assessor (sem selecao)
-        if (userData.role === 'assessor' && !userData.pode_registrar_demandas) {
+        // Resolve perfis ativos
+        let perfis: string[] = Array.isArray(userData.perfis) ? userData.perfis : [];
+
+        // Fallback para usuários sem a coluna ainda
+        if (perfis.length === 0) {
+          if (userData.role === 'master') perfis = ['master'];
+          else if (userData.role === 'admin_principal' && userData.pode_registrar_demandas) perfis = ['chefe', 'assessor_int'];
+          else if (userData.role === 'admin_principal') perfis = ['chefe'];
+          else if (userData.role === 'admin_gestor' && userData.pode_registrar_demandas) perfis = ['chefe', 'assessor_int', 'assessor_ext'];
+          else if (userData.role === 'admin_gestor') perfis = ['chefe', 'assessor_ext'];
+          else if (userData.role === 'assessor' && userData.pode_registrar_demandas) perfis = ['assessor_int'];
+          else perfis = ['assessor_ext'];
+        }
+
+        // 1 único perfil → vai direto, sem mostrar seleção
+        if (perfis.length === 1) {
+          const perfil = perfis[0];
+          if (perfil === 'master')       { router.replace('/master/painel'); return; }
+          if (perfil === 'chefe')        { router.replace('/admin/dashboard'); return; }
+          if (perfil === 'assessor_int') { router.replace('/admin/dashboard'); return; }
           router.replace('/assessor');
-          return;
-        }
-
-        // Assessor Interno puro (sem perfil Chefe): vai direto para /assessor (sem selecao)
-        if (userData.role === 'assessor' && userData.pode_registrar_demandas) {
-          router.replace('/assessor');
-          return;
-        }
-
-        // Chefe sem perfil adicional: vai direto para o painel admin (sem selecao)
-        if (userData.role === 'admin_principal' && !userData.pode_registrar_demandas) {
-          router.replace('/admin/dashboard');
-          return;
-        }
-
-        // Master: vai direto para o painel master
-        if (userData.role === 'master') {
-          router.replace('/master/painel');
           return;
         }
 
         setNomeUsuario(userData.nome);
-        setRole(userData.role);
-        setPodeRegistrarDemandas(userData.pode_registrar_demandas ?? false);
+        setPerfisAtivos(perfis);
       } catch {
         router.push('/login');
       } finally {
@@ -102,64 +147,22 @@ export default function SelecionarPerfilPage() {
     router.refresh();
   };
 
+  const handleSelectPerfil = (perfilId: string, href: string) => {
+    // Salva o perfil ativo na sessão para uso pelas telas
+    try {
+      sessionStorage.setItem('perfil_ativo', perfilId);
+    } catch { /* ignore */ }
+    router.push(href);
+  };
+
   const firstName = nomeUsuario.split(' ')[0] || '';
 
-  // ─── Build profile cards based on active profile combinations ─────────────────
-  const cards: ProfileCard[] = [];
+  // Ordena os cards conforme PROFILE_ORDER
+  const cards = PROFILE_ORDER
+    .filter(id => perfisAtivos.includes(id))
+    .map(id => ({ id, ...PROFILE_CARDS[id] }));
 
-  const hasChefe = role === 'admin_principal' || role === 'admin_gestor';
-  const hasAssessorInt = podeRegistrarDemandas && role !== 'master';
-  const hasAssessorExt = role === 'admin_gestor' || (role === 'assessor' && !podeRegistrarDemandas);
-
-  if (hasChefe) {
-    cards.push({
-      id: 'card-chefe',
-      icon: Building2,
-      label: 'Chefe de Gabinete',
-      description: 'Painel completo de gestão, relatórios e configurações',
-      href: '/admin/dashboard',
-      gradient: 'linear-gradient(135deg, #5B21B6, #8B5CF6)',
-      glowColor: 'rgba(139, 92, 246, 0.3)',
-      borderHover: 'rgba(139, 92, 246, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(139, 92, 246, 0.1)',
-    });
-  }
-
-  if (hasAssessorInt) {
-    cards.push({
-      id: 'card-assessor-interno',
-      icon: ClipboardList,
-      label: 'Assessor Interno',
-      description: 'Registrar e acompanhar demandas do gabinete',
-      href: '/assessor',
-      gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
-      glowColor: 'rgba(59, 130, 246, 0.3)',
-      borderHover: 'rgba(59, 130, 246, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)',
-    });
-  }
-
-  // Card Assessor de Campo (quem pode registrar demandas em campo)
-  if (hasAssessorExt) {
-    cards.push({
-      id: 'card-assessor-externo',
-      icon: FilePlus,
-      label: 'Assessor de Campo',
-      description: 'Abertura e registro rápido de novas demandas',
-      href: '/assessor',
-      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
-      glowColor: 'rgba(245, 166, 35, 0.3)',
-      borderHover: 'rgba(245, 166, 35, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
-    });
-  }
-
-  // Dynamic role label for subtitle
-  const activeProfilesList = [];
-  if (hasChefe) activeProfilesList.push('Chefe de Gabinete');
-  if (hasAssessorInt) activeProfilesList.push('Assessor Interno');
-  if (hasAssessorExt) activeProfilesList.push('Assessor de Campo');
-  const roleLabel = activeProfilesList.join(' + ') || '';
+  const roleLabel = cards.map(c => c.label).join(' + ');
 
   if (loading) {
     return (
@@ -208,7 +211,7 @@ export default function SelecionarPerfilPage() {
         />
       </div>
 
-      <div className="w-full max-w-[640px] animate-fade-in-up relative z-10">
+      <div className="w-full max-w-[720px] animate-fade-in-up relative z-10">
         {/* Logo */}
         <div className="text-center mb-8">
           <div
@@ -235,7 +238,7 @@ export default function SelecionarPerfilPage() {
             )}
           </p>
           <p className="text-xs mt-1" style={{ color: '#64748B' }}>
-            Como deseja acessar o sistema?
+            Como deseja acessar o sistema hoje?
           </p>
         </div>
 
@@ -246,7 +249,9 @@ export default function SelecionarPerfilPage() {
               ? 'grid-cols-1 max-w-sm mx-auto'
               : cards.length === 2
               ? 'grid-cols-1 sm:grid-cols-2'
-              : 'grid-cols-1 sm:grid-cols-3'
+              : cards.length === 3
+              ? 'grid-cols-1 sm:grid-cols-3'
+              : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
           }`}
         >
           {cards.map((card) => {
@@ -254,8 +259,8 @@ export default function SelecionarPerfilPage() {
             return (
               <button
                 key={card.id}
-                id={card.id}
-                onClick={() => router.push(card.href)}
+                id={`card-perfil-${card.id}`}
+                onClick={() => handleSelectPerfil(card.id, card.href)}
                 className="group relative overflow-hidden rounded-2xl p-6 text-left transition-all duration-300 cursor-pointer"
                 style={{
                   background: 'rgba(255, 255, 255, 0.06)',
