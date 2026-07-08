@@ -115,48 +115,78 @@ function LoginForm() {
   };
 
   const prosseguirLogin = async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      setErrorMsg('Erro ao obter dados do usuário.');
-      setLoading(false);
-      return;
-    }
+    try {
+      const { data: { user }, error: userError } = await supabase.auth.getUser();
+      if (userError || !user) {
+        // Se a sessão expirou ou perdeu o estado após a troca de senha,
+        // força o login com a nova senha inserida pelo usuário
+        const email = cpfToEmail(cpf);
+        const { error: reloginError } = await supabase.auth.signInWithPassword({
+          email,
+          password: novaSenha || senha,
+        });
 
-    const { data: userData } = await supabase
-      .from('usuarios')
-      .select('role, status_cadastro, pode_registrar_demandas')
-      .eq('id', user.id)
-      .single();
-
-    if (userData?.status_cadastro === 'pendente') {
-      router.push('/aguardando-aprovacao');
-      router.refresh();
-      return;
-    }
-
-    if (redirect) {
-      router.push(redirect);
-    } else {
-      switch (userData?.role) {
-        case 'master':
-          router.push('/master/painel');
-          break;
-        case 'admin_principal':
-        case 'admin_gestor':
-          if (userData?.pode_registrar_demandas) {
-            router.push('/selecionar-perfil');
-          } else {
-            router.push('/admin/dashboard');
-          }
-          break;
-        case 'assessor':
-          router.push('/assessor');
-          break;
-        default:
-          router.push('/');
+        if (reloginError) {
+          setErrorMsg('Erro ao restabelecer conexão após troca de senha. Tente fazer login novamente.');
+          setLoading(false);
+          setExigirNovaSenha(false);
+          return;
+        }
       }
+
+      // Re-busca usuário atualizado
+      const { data: { user: activeUser } } = await supabase.auth.getUser();
+      if (!activeUser) {
+        setErrorMsg('Erro ao validar sessão. Tente logar novamente.');
+        setLoading(false);
+        return;
+      }
+
+      const { data: userData, error: dbError } = await supabase
+        .from('usuarios')
+        .select('role, status_cadastro, pode_registrar_demandas')
+        .eq('id', activeUser.id)
+        .single();
+
+      if (dbError || !userData) {
+        setErrorMsg('Erro ao carregar dados do perfil. Entre em contato com o suporte.');
+        setLoading(false);
+        return;
+      }
+
+      if (userData.status_cadastro === 'pendente') {
+        router.push('/aguardando-aprovacao');
+        router.refresh();
+        return;
+      }
+
+      if (redirect) {
+        router.push(redirect);
+      } else {
+        switch (userData.role) {
+          case 'master':
+            router.push('/master/painel');
+            break;
+          case 'admin_principal':
+          case 'admin_gestor':
+            if (userData.pode_registrar_demandas) {
+              router.push('/selecionar-perfil');
+            } else {
+              router.push('/admin/dashboard');
+            }
+            break;
+          case 'assessor':
+            router.push('/assessor');
+            break;
+          default:
+            router.push('/');
+        }
+      }
+      router.refresh();
+    } catch (err) {
+      setErrorMsg(`Erro no redirecionamento: ${err instanceof Error ? err.message : 'Desconhecido'}`);
+      setLoading(false);
     }
-    router.refresh();
   };
 
   return (
