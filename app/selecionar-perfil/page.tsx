@@ -66,8 +66,8 @@ export default function SelecionarPerfilPage() {
           return;
         }
 
-        // Assessor Parlamentar Interno: vai direto para o painel admin
-        if (userData.role === 'assessor' && userData.pode_registrar_demandas) {
+        // Admin Gestor: vai direto para o painel admin (sem selecao)
+        if (userData.role === 'admin_gestor') {
           router.replace('/admin/dashboard');
           return;
         }

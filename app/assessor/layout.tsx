@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
-import { ClipboardList, LogOut, Home, FilePlus, ArrowLeftRight, BarChart3, FileText } from 'lucide-react';
+import { ClipboardList, LogOut, Home, FilePlus, ArrowLeftRight, BarChart3, FileText, KeyRound } from 'lucide-react';
 
 const navItems = [
   { href: '/assessor', label: 'Início', icon: Home },
@@ -33,7 +33,7 @@ export default function AssessorLayout({
       }
       const { data: userData } = await supabase
         .from('usuarios')
-        .select('pode_registrar_demandas, status_cadastro')
+        .select('pode_registrar_demandas, status_cadastro, role')
         .eq('id', user.id)
         .single();
 
@@ -43,9 +43,8 @@ export default function AssessorLayout({
         return;
       }
 
-      if (userData?.pode_registrar_demandas) {
-        setHasMultiProfile(true);
-      }
+      const isMulti = userData?.role === 'admin_principal' || !!userData?.pode_registrar_demandas;
+      setHasMultiProfile(isMulti);
     } catch { /* ignore */ }
   }, [supabase, router]);
 
@@ -139,6 +138,17 @@ export default function AssessorLayout({
                 Alternar Perfil
               </Link>
             )}
+            {/* Alterar Senha */}
+            <Link
+              href="/alterar-senha"
+              onClick={() => setMenuOpen(false)}
+              className="flex items-center gap-3 px-4 py-3 text-sm w-full transition-colors hover:bg-blue-50"
+              style={{ color: '#475569' }}
+            >
+              <KeyRound className="w-4 h-4" />
+              Alterar Senha
+            </Link>
+
             <button
               onClick={handleLogout}
               className="flex items-center gap-3 px-4 py-3 text-sm w-full transition-colors hover:bg-red-50"

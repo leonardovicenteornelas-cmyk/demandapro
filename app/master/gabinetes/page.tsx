@@ -47,6 +47,7 @@ export default function GabinetesPage() {
   const [camaraId, setCamaraId] = useState('');
   const [adminNome, setAdminNome] = useState('');
   const [adminCpf, setAdminCpf] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
 
   const supabase = useSupabase();
 
@@ -105,6 +106,7 @@ export default function GabinetesPage() {
         camaraId,
         adminNome,
         adminCpfDigits: cpfDigits,
+        adminEmail: adminEmail.trim(),
       });
 
       if (!result.success) {
@@ -141,6 +143,7 @@ export default function GabinetesPage() {
     setCamaraId('');
     setAdminNome('');
     setAdminCpf('');
+    setAdminEmail('');
     setCreatedPassword('');
   };
 
@@ -344,6 +347,14 @@ export default function GabinetesPage() {
                           placeholder="000.000.000-00"
                           value={adminCpf}
                           onChange={(e) => setAdminCpf(formatCPF(e.target.value))}
+                          className="dp-input" required />
+                      </div>
+                      <div>
+                        <label htmlFor="admin-email" className="dp-label dp-label-required">E-mail</label>
+                        <input id="admin-email" type="email"
+                          placeholder="email-admin@dominio.com"
+                          value={adminEmail}
+                          onChange={(e) => setAdminEmail(e.target.value)}
                           className="dp-input" required />
                       </div>
                       <p className="text-xs" style={{ color: '#94A3B8' }}>

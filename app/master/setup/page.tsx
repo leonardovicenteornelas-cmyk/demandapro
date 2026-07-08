@@ -8,6 +8,7 @@ import { FileText, ShieldCheck, Loader2, CheckCircle } from 'lucide-react';
 export default function SetupPage() {
   const [nome, setNome] = useState('');
   const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -20,6 +21,10 @@ export default function SetupPage() {
     const digits = cpf.replace(/\D/g, '');
     if (digits.length !== 11) {
       setError('CPF inválido.');
+      return;
+    }
+    if (!email.trim() || !email.includes('@')) {
+      setError('E-mail inválido.');
       return;
     }
     if (senha.length < 6) {
@@ -37,6 +42,7 @@ export default function SetupPage() {
       const result = await createMasterUser({
         nome,
         cpfDigits: digits,
+        email: email.trim(),
         senha,
       });
 
@@ -134,6 +140,20 @@ export default function SetupPage() {
                 onChange={(e) => setCpf(formatCPF(e.target.value))}
                 className="dp-input"
                 disabled={loading}
+              />
+            </div>
+
+            <div>
+              <label htmlFor="email" className="dp-label dp-label-required">E-mail</label>
+              <input
+                id="email"
+                type="email"
+                placeholder="seu-email@dominio.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="dp-input"
+                disabled={loading}
+                required
               />
             </div>
 

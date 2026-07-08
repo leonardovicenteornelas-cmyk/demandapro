@@ -40,11 +40,12 @@ export default function AssessoresPage() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
-  const [createdInfo, setCreatedInfo] = useState<{ nome: string; cpf: string; senha: string } | null>(null);
+  const [createdInfo, setCreatedInfo] = useState<{ nome: string; cpf: string; email: string; senha: string } | null>(null);
 
   // Form
   const [nome, setNome] = useState('');
   const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
   const [assessorInterno, setAssessorInterno] = useState(false);
 
   const supabase = useSupabase();
@@ -116,6 +117,7 @@ export default function AssessoresPage() {
       const result = await createAssessorPendente({
         nome: nome.trim(),
         cpfDigits,
+        email: email.trim(),
         gabineteId: userData.gabinete_id,
         podeRegistrarDemandas: assessorInterno,
       });
@@ -129,6 +131,7 @@ export default function AssessoresPage() {
       setCreatedInfo({
         nome: nome.trim(),
         cpf: formatCPFDisplay(cpfDigits),
+        email: email.trim(),
         senha: result.password || '',
       });
       loadAssessores();
@@ -161,6 +164,7 @@ export default function AssessoresPage() {
   const resetForm = () => {
     setNome('');
     setCpf('');
+    setEmail('');
     setAssessorInterno(false);
     setCreatedInfo(null);
   };
@@ -307,8 +311,12 @@ export default function AssessoresPage() {
                     <p className="font-semibold" style={{ color: '#0F172A' }}>{createdInfo.nome}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>CPF (login)</p>
+                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>CPF</p>
                     <p className="font-mono font-semibold" style={{ color: '#0F172A' }}>{createdInfo.cpf}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>E-mail (login e recuperação)</p>
+                    <p className="font-semibold" style={{ color: '#0F172A' }}>{createdInfo.email}</p>
                   </div>
                 </div>
 
@@ -365,6 +373,14 @@ export default function AssessoresPage() {
                     <input id="ass-cpf" type="text" inputMode="numeric"
                       placeholder="000.000.000-00" value={cpf}
                       onChange={(e) => setCpf(formatCPF(e.target.value))}
+                      className="dp-input" required />
+                  </div>
+
+                  <div>
+                    <label htmlFor="ass-email" className="dp-label dp-label-required">E-mail</label>
+                    <input id="ass-email" type="email"
+                      placeholder="email-assessor@dominio.com" value={email}
+                      onChange={(e) => setEmail(e.target.value)}
                       className="dp-input" required />
                   </div>
 

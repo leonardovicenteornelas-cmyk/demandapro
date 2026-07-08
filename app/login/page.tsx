@@ -3,8 +3,7 @@
 import { useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
-import { formatCPF, cpfToEmail } from '@/lib/formatters';
-import { FileText, Eye, EyeOff, Loader2, KeyRound } from 'lucide-react';
+import { FileText, Eye, EyeOff, Loader2, KeyRound, X, CheckCircle } from 'lucide-react';
 
 function LoginForm() {
   const router = useRouter();
@@ -13,7 +12,7 @@ function LoginForm() {
   const error = searchParams.get('error');
   const supabase = useSupabase();
 
-  const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -22,19 +21,26 @@ function LoginForm() {
     error === 'inactive' ? 'Sua conta está desativada. Contate o administrador.' : ''
   );
 
-  // States para o fluxo de alteração de senha obrigatória
+  // States para o fluxo de alteração de senha obrigatória (quando logado com '000000')
   const [exigirNovaSenha, setExigirNovaSenha] = useState(false);
   const [novaSenha, setNovaSenha] = useState('');
   const [confirmarNovaSenha, setConfirmarNovaSenha] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
 
+  // States para o fluxo de redefinição por e-mail (Esqueci minha senha)
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [emailReset, setEmailReset] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState('');
+
+  const isRecovery = searchParams.get('recovery') === 'true';
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
-    const digits = cpf.replace(/\D/g, '');
-    if (digits.length !== 11) {
-      setErrorMsg('CPF inválido. Digite os 11 dígitos.');
+    if (!email.trim() || !email.includes('@')) {
+      setErrorMsg('Digite um e-mail válido.');
       return;
     }
 
@@ -46,15 +52,13 @@ function LoginForm() {
     setLoading(true);
 
     try {
-      const email = cpfToEmail(cpf);
-
       const { error } = await supabase.auth.signInWithPassword({
-        email,
+        email: email.trim().toLowerCase(),
         password: senha,
       });
 
       if (error) {
-        setErrorMsg('CPF ou senha incorretos.');
+        setErrorMsg('E-mail ou senha incorretos.');
         setLoading(false);
         return;
       }
@@ -114,22 +118,95 @@ function LoginForm() {
     }
   };
 
+  const handleRecuperarSenhaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (novaSenha.length < 6) {
+      setErrorMsg('A nova senha deve ter no mínimo 6 caracteres.');
+      return;
+    }
+
+    if (novaSenha !== confirmarNovaSenha) {
+      setErrorMsg('As senhas não coincidem.');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      // Verifica se existe sessão ativa (estabelecida pelo link de recuperação)
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setErrorMsg('Sessão de recuperação expirada ou inválida. Solicite um novo link.');
+        setLoading(false);
+        return;
+      }
+
+      // Atualiza a senha
+      const { error } = await supabase.auth.updateUser({
+        password: novaSenha,
+      });
+
+      if (error) {
+        setErrorMsg(`Erro ao definir senha: ${error.message}`);
+        setLoading(false);
+        return;
+      }
+
+      // Redireciona
+      await prosseguirLogin();
+    } catch {
+      setErrorMsg('Erro de conexão ao definir senha. Tente novamente.');
+      setLoading(false);
+    }
+  };
+
+  const handleSendResetEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setResetSuccessMsg('');
+    setResetLoading(true);
+
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(emailReset.trim().toLowerCase(), {
+        redirectTo: `${window.location.origin}/login?recovery=true`,
+      });
+
+      if (error) {
+        setErrorMsg(`Erro ao enviar e-mail: ${error.message}`);
+      } else {
+        setResetSuccessMsg('E-mail de recuperação enviado! Verifique sua caixa de entrada.');
+      }
+    } catch {
+      setErrorMsg('Erro ao conectar com o serviço de e-mail.');
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
   const prosseguirLogin = async () => {
     try {
       const { data: { user }, error: userError } = await supabase.auth.getUser();
       if (userError || !user) {
-        // Se a sessão expirou ou perdeu o estado após a troca de senha,
-        // força o login com a nova senha inserida pelo usuário
-        const email = cpfToEmail(cpf);
-        const { error: reloginError } = await supabase.auth.signInWithPassword({
-          email,
-          password: novaSenha || senha,
-        });
+        // Se a sessão expirou, tenta re-logar se tiver e-mail e senha
+        if (email && (novaSenha || senha)) {
+          const { error: reloginError } = await supabase.auth.signInWithPassword({
+            email: email.trim().toLowerCase(),
+            password: novaSenha || senha,
+          });
 
-        if (reloginError) {
-          setErrorMsg('Erro ao restabelecer conexão após troca de senha. Tente fazer login novamente.');
+          if (reloginError) {
+            setErrorMsg('Erro ao estabelecer conexão. Faça login novamente.');
+            setLoading(false);
+            setExigirNovaSenha(false);
+            return;
+          }
+        } else {
+          setErrorMsg('Faça login com sua nova senha.');
           setLoading(false);
-          setExigirNovaSenha(false);
+          // Se for recuperação, redireciona para login
+          router.push('/login');
           return;
         }
       }
@@ -168,15 +245,17 @@ function LoginForm() {
             router.push('/master/painel');
             break;
           case 'admin_principal':
+            router.push('/selecionar-perfil');
+            break;
           case 'admin_gestor':
+            router.push('/admin/dashboard');
+            break;
+          case 'assessor':
             if (userData.pode_registrar_demandas) {
               router.push('/selecionar-perfil');
             } else {
-              router.push('/admin/dashboard');
+              router.push('/assessor');
             }
-            break;
-          case 'assessor':
-            router.push('/assessor');
             break;
           default:
             router.push('/');
@@ -190,7 +269,7 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4" style={{
+    <div className="min-h-screen flex items-center justify-center p-4 relative" style={{
       background: 'linear-gradient(135deg, #0F172A 0%, #1A3C6B 50%, #0F2847 100%)',
     }}>
       {/* Background decoration */}
@@ -225,7 +304,92 @@ function LoginForm() {
           backdropFilter: 'blur(20px)',
           boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
         }}>
-          {exigirNovaSenha ? (
+          {isRecovery ? (
+            <>
+              <div className="text-center mb-6">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full mb-3" style={{ background: '#DBEAFE' }}>
+                  <KeyRound className="w-6 h-6" style={{ color: '#2563EB' }} />
+                </div>
+                <h2 className="text-lg font-bold" style={{ color: '#0F172A' }}>
+                  Redefinir sua Senha
+                </h2>
+                <p className="text-xs mt-1" style={{ color: '#64748B' }}>
+                  Digite e confirme sua nova senha de acesso.
+                </p>
+              </div>
+
+              <form onSubmit={handleRecuperarSenhaSubmit} className="space-y-5">
+                <div>
+                  <label htmlFor="nova-senha" className="dp-label dp-label-required">
+                    Nova Senha
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="nova-senha"
+                      type={showNewPassword ? 'text' : 'password'}
+                      placeholder="No mínimo 6 caracteres"
+                      value={novaSenha}
+                      onChange={(e) => setNovaSenha(e.target.value)}
+                      className="dp-input pr-12"
+                      disabled={loading}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded"
+                      style={{ color: '#94A3B8' }}
+                      tabIndex={-1}
+                    >
+                      {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="confirmar-senha" className="dp-label dp-label-required">
+                    Confirmar Nova Senha
+                  </label>
+                  <input
+                    id="confirmar-senha"
+                    type={showNewPassword ? 'text' : 'password'}
+                    placeholder="Repita a nova senha"
+                    value={confirmarNovaSenha}
+                    onChange={(e) => setConfirmarNovaSenha(e.target.value)}
+                    className="dp-input"
+                    disabled={loading}
+                    required
+                  />
+                </div>
+
+                {errorMsg && (
+                  <div className="p-3 rounded-lg text-sm animate-fade-in"
+                    style={{ background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA' }}>
+                    {errorMsg}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="dp-btn dp-btn-primary dp-btn-lg w-full"
+                  disabled={loading}
+                  style={{
+                    background: loading ? '#94A3B8' : 'linear-gradient(135deg, #1A3C6B, #2A5A9B)',
+                    boxShadow: loading ? 'none' : '0 4px 14px rgba(26, 60, 107, 0.4)',
+                  }}
+                >
+                  {loading ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Salvando...
+                    </>
+                  ) : (
+                    'Redefinir e Entrar'
+                  )}
+                </button>
+              </form>
+            </>
+          ) : exigirNovaSenha ? (
             <>
               <div className="text-center mb-6">
                 <div className="inline-flex items-center justify-center w-12 h-12 rounded-full mb-3" style={{ background: '#FEF3C7' }}>
@@ -295,7 +459,7 @@ function LoginForm() {
                   className="dp-btn dp-btn-primary dp-btn-lg w-full"
                   disabled={loading}
                   style={{
-                    background: loading ? '#94A3B8' : 'linear-gradient(135deg, #D48B10, #F5A623)',
+                    background: loading ? '#94A3B8' : 'linear-gradient(135deg, #F5A623, #D48B10)',
                     boxShadow: loading ? 'none' : '0 4px 14px rgba(245, 150, 35, 0.4)',
                   }}
                 >
@@ -317,29 +481,45 @@ function LoginForm() {
               </h2>
 
               <form onSubmit={handleLogin} className="space-y-5">
-                {/* CPF */}
+                {/* E-mail */}
                 <div>
-                  <label htmlFor="cpf" className="dp-label dp-label-required">
-                    CPF
+                  <label htmlFor="email" className="dp-label dp-label-required">
+                    E-mail
                   </label>
                   <input
-                    id="cpf"
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="000.000.000-00"
-                    value={cpf}
-                    onChange={(e) => setCpf(formatCPF(e.target.value))}
+                    id="email"
+                    type="email"
+                    placeholder="seu-email@dominio.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
                     className="dp-input"
-                    autoComplete="username"
+                    autoComplete="email"
                     disabled={loading}
+                    required
                   />
                 </div>
 
                 {/* Senha */}
                 <div>
-                  <label htmlFor="senha" className="dp-label dp-label-required">
-                    Senha
-                  </label>
+                  <div className="flex justify-between items-center mb-1">
+                    <label htmlFor="senha" className="dp-label dp-label-required mb-0">
+                      Senha
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setErrorMsg('');
+                        setResetSuccessMsg('');
+                        setEmailReset(email); // Pré-preenche
+                        setShowResetModal(true);
+                      }}
+                      className="text-xs font-semibold transition-colors hover:underline"
+                      style={{ color: '#1A3C6B' }}
+                      tabIndex={-1}
+                    >
+                      Esqueceu a senha?
+                    </button>
+                  </div>
                   <div className="relative">
                     <input
                       id="senha"
@@ -350,6 +530,7 @@ function LoginForm() {
                       className="dp-input pr-12"
                       autoComplete="current-password"
                       disabled={loading}
+                      required
                     />
                     <button
                       type="button"
@@ -400,6 +581,107 @@ function LoginForm() {
           DemandaPro © {new Date().getFullYear()} — Todos os direitos reservados
         </p>
       </div>
+
+      {/* Modal Esqueci a Senha */}
+      {showResetModal && (
+        <>
+          <div
+            className="fixed inset-0 bg-black/60 z-40 backdrop-blur-sm animate-fade-in"
+            onClick={() => setShowResetModal(false)}
+          />
+          <div
+            className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-full max-w-[440px] p-6 rounded-2xl animate-scale-in"
+            style={{
+              background: 'white',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              border: '1px solid #E2E8F0',
+            }}
+          >
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold" style={{ color: '#0F172A' }}>
+                Recuperar Senha
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="p-1 rounded hover:bg-gray-100 transition-colors"
+                style={{ color: '#64748B' }}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {resetSuccessMsg ? (
+              <div className="text-center py-6 space-y-4">
+                <div className="inline-flex items-center justify-center w-12 h-12 rounded-full" style={{ background: '#D1FAE5' }}>
+                  <CheckCircle className="w-6 h-6" style={{ color: '#047857' }} />
+                </div>
+                <p className="text-sm font-medium" style={{ color: '#1E293B' }}>
+                  {resetSuccessMsg}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(false)}
+                  className="dp-btn dp-btn-primary w-full mt-4"
+                >
+                  Fechar
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSendResetEmail} className="space-y-4">
+                <p className="text-xs leading-relaxed" style={{ color: '#475569' }}>
+                  Informe seu e-mail cadastrado. Enviaremos um link seguro para você redefinir sua senha de acesso.
+                </p>
+
+                <div>
+                  <label htmlFor="reset-email" className="dp-label dp-label-required">
+                    Seu e-mail
+                  </label>
+                  <input
+                    id="reset-email"
+                    type="email"
+                    placeholder="digite seu e-mail"
+                    value={emailReset}
+                    onChange={(e) => setEmailReset(e.target.value)}
+                    className="dp-input"
+                    required
+                    disabled={resetLoading}
+                  />
+                </div>
+
+                {errorMsg && (
+                  <div className="p-3 rounded-lg text-sm"
+                    style={{ background: '#FEE2E2', color: '#DC2626', border: '1px solid #FECACA' }}>
+                    {errorMsg}
+                  </div>
+                )}
+
+                <div className="flex gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowResetModal(false)}
+                    className="dp-btn dp-btn-outline flex-1"
+                    disabled={resetLoading}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="dp-btn dp-btn-primary flex-1"
+                    disabled={resetLoading}
+                  >
+                    {resetLoading ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      'Enviar Link'
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

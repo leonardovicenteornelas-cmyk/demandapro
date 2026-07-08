@@ -18,6 +18,7 @@ import {
   UserSearch,
   ArrowLeftRight,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
 
 type NavItem = {
@@ -61,10 +62,8 @@ export default function AdminLayout({
         .select('pode_registrar_demandas, gabinete_id, role')
         .eq('id', user.id)
         .single();
-      if (userData?.pode_registrar_demandas) {
-        setHasMultiProfile(true);
-        setPodeRegistrar(true);
-      }
+      const isMulti = userData?.role === 'admin_principal' || !!userData?.pode_registrar_demandas;
+      setHasMultiProfile(isMulti);
       if (userData?.role) setUserRole(userData.role);
       if (userData?.pode_registrar_demandas !== undefined) setPodeRegistrar(userData.pode_registrar_demandas);
       // Count pending assessors for this gabinete
@@ -170,6 +169,16 @@ export default function AdminLayout({
             );
           })}
         </nav>
+
+        {/* Alterar Senha */}
+        <Link
+          href="/alterar-senha"
+          onClick={() => setSidebarOpen(false)}
+          className={`dp-sidebar-link ${pathname === '/alterar-senha' ? 'dp-sidebar-link-active' : ''}`}
+        >
+          <KeyRound className="w-5 h-5 flex-shrink-0" />
+          <span>Alterar Senha</span>
+        </Link>
 
         {/* Profile switch + Logout */}
         {hasMultiProfile && (

@@ -20,12 +20,13 @@ interface CreateUserResult {
 export async function createUser(params: {
   nome: string;
   cpfDigits: string;
+  email: string;
   role: 'admin_principal' | 'admin_gestor' | 'assessor';
   gabineteId: string;
 }): Promise<CreateUserResult> {
   try {
     const supabase = await createServiceClient();
-    const email = `${params.cpfDigits}@demandapro.com.br`;
+    const email = params.email.trim().toLowerCase();
     const password = '000000';
 
     // Check if CPF already exists
@@ -176,7 +177,7 @@ interface UpdateRoleResult {
  */
 export async function updateUserRole(
   userId: string,
-  newRole: 'admin_principal' | 'admin_gestor' | 'assessor',
+  newRole: 'master' | 'admin_principal' | 'admin_gestor' | 'assessor',
   podeRegistrarDemandas?: boolean
 ): Promise<UpdateRoleResult> {
   try {
@@ -212,12 +213,13 @@ interface CreateAssessorResult {
 export async function createAssessorPendente(params: {
   nome: string;
   cpfDigits: string;
+  email: string;
   gabineteId: string;
   podeRegistrarDemandas?: boolean;
 }): Promise<CreateAssessorResult> {
   try {
     const supabase = await createServiceClient();
-    const email = `${params.cpfDigits}@demandapro.com.br`;
+    const email = params.email.trim().toLowerCase();
     const password = '000000';
 
     // Check if CPF already exists
@@ -652,6 +654,7 @@ export async function createGabinete(params: {
   camaraId: string;
   adminNome: string;
   adminCpfDigits: string;
+  adminEmail: string;
 }): Promise<CreateGabineteResult> {
   try {
     const supabase = await createServiceClient();
@@ -680,6 +683,7 @@ export async function createGabinete(params: {
     const userResult = await createUser({
       nome: params.adminNome,
       cpfDigits: params.adminCpfDigits,
+      email: params.adminEmail.trim().toLowerCase(),
       role: 'admin_principal',
       gabineteId: gabinete.id,
     });
@@ -715,11 +719,12 @@ interface CreateMasterResult {
 export async function createMasterUser(params: {
   nome: string;
   cpfDigits: string;
+  email: string;
   senha: string;
 }): Promise<CreateMasterResult> {
   try {
     const supabase = await createServiceClient();
-    const email = `${params.cpfDigits}@demandapro.com.br`;
+    const email = params.email.trim().toLowerCase();
 
     // Verifica se já existe master
     const { data: existingMaster } = await supabase

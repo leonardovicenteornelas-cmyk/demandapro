@@ -82,11 +82,12 @@ export default function UsuariosPage() {
   const [toastError, setToastError] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [createdInfo, setCreatedInfo] = useState<{ nome: string; cpf: string; senha: string } | null>(null);
+  const [createdInfo, setCreatedInfo] = useState<{ nome: string; cpf: string; email: string; senha: string } | null>(null);
 
   // Form
   const [nome, setNome] = useState('');
   const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
   const [selectedRole, setSelectedRole] = useState<string>('assessor_externo');
   const [selectedGabinete, setSelectedGabinete] = useState('');
   const [gabinetes, setGabinetes] = useState<{ id: string; nome_vereador: string }[]>([]);
@@ -210,6 +211,7 @@ export default function UsuariosPage() {
     const result = await createUser({
       nome: nome.trim(),
       cpfDigits,
+      email: email.trim(),
       role: roleToCreate,
       gabineteId: selectedGabinete,
     });
@@ -226,13 +228,22 @@ export default function UsuariosPage() {
       await supabase.from('usuarios').update({ pode_registrar_demandas: isInterno }).eq('id', result.userId);
     }
 
-    setCreatedInfo({ nome: nome.trim(), cpf: formatCPFDisplay(cpfDigits), senha: result.password || '' });
+    setCreatedInfo({
+      nome: nome.trim(),
+      cpf: formatCPFDisplay(cpfDigits),
+      email: email.trim(),
+      senha: result.password || '',
+    });
     loadUsuarios();
     setSaving(false);
   };
 
   const resetForm = () => {
-    setNome(''); setCpf(''); setSelectedRole('assessor_externo'); setSelectedGabinete('');
+    setNome('');
+    setCpf('');
+    setEmail('');
+    setSelectedRole('assessor_externo');
+    setSelectedGabinete('');
     setCreatedInfo(null);
   };
 
@@ -473,8 +484,12 @@ export default function UsuariosPage() {
                     <p className="font-semibold" style={{ color: '#0F172A' }}>{createdInfo.nome}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>CPF (login)</p>
+                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>CPF</p>
                     <p className="font-mono font-semibold" style={{ color: '#0F172A' }}>{createdInfo.cpf}</p>
+                  </div>
+                  <div>
+                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>E-mail (login e recuperação)</p>
+                    <p className="font-semibold" style={{ color: '#0F172A' }}>{createdInfo.email}</p>
                   </div>
                 </div>
                 <div className="p-4 rounded-xl mb-4" style={{ background: '#FEF3C7', border: '2px dashed #F59E0B' }}>
@@ -515,6 +530,11 @@ export default function UsuariosPage() {
                     <label className="dp-label dp-label-required">CPF</label>
                     <input type="text" inputMode="numeric" placeholder="000.000.000-00" value={cpf}
                       onChange={(e) => setCpf(formatCPF(e.target.value))} className="dp-input" required />
+                  </div>
+                  <div>
+                    <label className="dp-label dp-label-required">E-mail</label>
+                    <input type="email" placeholder="email@dominio.com" value={email}
+                      onChange={(e) => setEmail(e.target.value)} className="dp-input" required />
                   </div>
                   <div>
                     <label className="dp-label dp-label-required">Perfil</label>

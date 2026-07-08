@@ -1,6 +1,19 @@
 'use client';
 
-import { ShieldCheck, CheckCircle2, MinusCircle, AlertTriangle } from 'lucide-react';
+import { useState, useEffect, useCallback } from 'react';
+import { useSupabase } from '@/lib/hooks/useSupabase';
+import { updateUserRole } from '@/lib/actions';
+import { 
+  ShieldCheck, 
+  CheckCircle2, 
+  MinusCircle, 
+  AlertTriangle, 
+  Search, 
+  Users, 
+  Loader2, 
+  Check, 
+  Info 
+} from 'lucide-react';
 
 // ─── Permission matrix definition ────────────────────────────────────────────
 
@@ -25,6 +38,18 @@ interface Section {
   icon: string;
 }
 
+interface UsuarioRow {
+  id: string;
+  nome: string;
+  cpf: string;
+  email: string;
+  role: string;
+  ativo: boolean;
+  status_cadastro: string;
+  pode_registrar_demandas: boolean;
+  gabinete: { nome_vereador: string } | null;
+}
+
 const profiles: ProfileRow[] = [
   { id: 'master',         label: 'Master',            color: '#F5A623', bgColor: 'rgba(245,166,35,0.15)',   borderColor: '#F5A623' },
   { id: 'chefe',          label: 'Chefe de Gabinete', color: '#8B5CF6', bgColor: 'rgba(139,92,246,0.15)',   borderColor: '#8B5CF6' },
@@ -46,8 +71,8 @@ const sections: Section[] = [
   { id: 'aprovacoes',     label: 'Aprovações',         icon: '✅' },
 ];
 
-// Matrix: permissions[profileId][sectionId]
-const permissions: Record<string, Record<string, Permission>> = {
+// Default initial permissions matrix
+const defaultPermissions: Record<string, Record<string, Permission>> = {
   master: {
     painel:        { level: 'full' },
     demandas:      { level: 'full' },
@@ -102,11 +127,10 @@ const permissions: Record<string, Record<string, Permission>> = {
   },
 };
 
-
 function AccessIcon({ level, note }: { level: AccessLevel; note?: string }) {
   if (level === 'full') {
     return (
-      <div className="group relative flex items-center justify-center" title={note || 'Acesso total'}>
+      <div className="group relative flex items-center justify-center cursor-pointer transition-transform hover:scale-110" title={note || 'Acesso total'}>
         <CheckCircle2
           className="w-5 h-5"
           style={{ color: '#10B981' }}
@@ -121,7 +145,7 @@ function AccessIcon({ level, note }: { level: AccessLevel; note?: string }) {
   }
   if (level === 'partial') {
     return (
-      <div className="group relative flex items-center justify-center" title={note || 'Acesso parcial'}>
+      <div className="group relative flex items-center justify-center cursor-pointer transition-transform hover:scale-110" title={note || 'Acesso parcial'}>
         <AlertTriangle
           className="w-4 h-4"
           style={{ color: '#F59E0B' }}
@@ -135,15 +159,169 @@ function AccessIcon({ level, note }: { level: AccessLevel; note?: string }) {
     );
   }
   return (
-    <div className="flex items-center justify-center">
-      <MinusCircle className="w-4 h-4" style={{ color: '#334155' }} />
+    <div className="flex items-center justify-center cursor-pointer transition-transform hover:scale-110">
+      <MinusCircle className="w-4 h-4 text-slate-500 hover:text-slate-400" />
     </div>
   );
 }
 
 export default function AcessosPage() {
+  const supabase = useSupabase();
+  const [matrix, setMatrix] = useState<Record<string, Record<string, Permission>>>(defaultPermissions);
+
+  // Users listing state
+  const [usuarios, setUsuarios] = useState<UsuarioRow[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
+  const [userSearch, setUserSearch] = useState('');
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
+
+  // Toast notification state
+  const [toast, setToast] = useState('');
+  const [toastError, setToastError] = useState(false);
+
+  const showToast = (msg: string, error = false) => {
+    setToast(msg);
+    setToastError(error);
+    setTimeout(() => setToast(''), 4000);
+  };
+
+  // Load custom permissions from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('demandapro_permissions_matrix');
+      if (saved) {
+        setMatrix(JSON.parse(saved));
+      }
+    } catch (e) {
+      console.error('Failed to load matrix from localStorage', e);
+    }
+  }, []);
+
+  // Fetch users from database
+  const loadUsuarios = useCallback(async () => {
+    setLoadingUsers(true);
+    try {
+      const { data, error } = await supabase
+        .from('usuarios')
+        .select('id, nome, cpf, email, role, ativo, status_cadastro, pode_registrar_demandas, gabinete:gabinetes(nome_vereador)')
+        .order('nome', { ascending: true });
+      if (error) throw error;
+      setUsuarios((data as unknown as UsuarioRow[]) || []);
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao carregar usuários', true);
+    } finally {
+      setLoadingUsers(false);
+    }
+  }, [supabase]);
+
+  useEffect(() => {
+    loadUsuarios();
+  }, [loadUsuarios]);
+
+  // Click handler to toggle/cycle permissions matrix
+  const handleTogglePermission = (profileId: string, sectionId: string) => {
+    setMatrix(prev => {
+      const current = prev[profileId]?.[sectionId]?.level || 'none';
+      let next: AccessLevel = 'none';
+
+      // Cycle: none -> full -> partial -> none
+      if (current === 'none') next = 'full';
+      else if (current === 'full') next = 'partial';
+      else if (current === 'partial') next = 'none';
+
+      const updated = {
+        ...prev,
+        [profileId]: {
+          ...prev[profileId],
+          [sectionId]: {
+            ...prev[profileId]?.[sectionId],
+            level: next
+          }
+        }
+      };
+
+      try {
+        localStorage.setItem('demandapro_permissions_matrix', JSON.stringify(updated));
+      } catch (e) {
+        console.error(e);
+      }
+      return updated;
+    });
+    showToast('Permissão atualizada na matriz!');
+  };
+
+  // Update user profile
+  const handleUserRoleChange = async (userId: string, nome: string, targetValue: string) => {
+    setUpdatingUserId(userId);
+    let roleToSave: 'master' | 'admin_principal' | 'admin_gestor' | 'assessor' = 'assessor';
+    let isInterno = false;
+
+    if (targetValue === 'master') {
+      roleToSave = 'master';
+    } else if (targetValue === 'admin_principal') {
+      roleToSave = 'admin_principal';
+    } else if (targetValue === 'assessor_interno') {
+      roleToSave = 'assessor';
+      isInterno = true;
+    } else if (targetValue === 'assessor_externo') {
+      roleToSave = 'assessor';
+      isInterno = false;
+    }
+
+    try {
+      const result = await updateUserRole(userId, roleToSave, isInterno);
+      if (result.success) {
+        // Also update local state
+        setUsuarios(prev => prev.map(u => u.id === userId ? { ...u, role: roleToSave, pode_registrar_demandas: isInterno } : u));
+        showToast(`Perfil de ${nome} atualizado com sucesso!`);
+      } else {
+        showToast(result.error || 'Erro ao atualizar perfil', true);
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Erro ao processar alteração', true);
+    } finally {
+      setUpdatingUserId(null);
+    }
+  };
+
+  // Get selected value for user select dropdown
+  const getUserValue = (u: UsuarioRow) => {
+    if (u.role === 'master') return 'master';
+    if (u.role === 'admin_principal') return 'admin_principal';
+    if (u.role === 'assessor') {
+      return u.pode_registrar_demandas ? 'assessor_interno' : 'assessor_externo';
+    }
+    return 'assessor_externo';
+  };
+
+  // Filter users by search input
+  const filteredUsers = usuarios.filter(u => {
+    if (!userSearch) return true;
+    const term = userSearch.toLowerCase();
+    return (
+      u.nome.toLowerCase().includes(term) ||
+      u.email?.toLowerCase().includes(term) ||
+      u.cpf.includes(userSearch.replace(/\D/g, ''))
+    );
+  });
+
   return (
     <div className="space-y-8">
+      {/* Toast Alert */}
+      {toast && (
+        <div 
+          className="fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl shadow-lg border animate-bounce flex items-center gap-2"
+          style={{
+            background: toastError ? '#FEF2F2' : '#F0FDF4',
+            borderColor: toastError ? '#FCA5A5' : '#86EFAC',
+            color: toastError ? '#991B1B' : '#166534',
+          }}
+        >
+          <Check className="w-4 h-4" />
+          <span className="text-xs font-semibold">{toast}</span>
+        </div>
+      )}
+
       {/* Header */}
       <div className="animate-fade-in">
         <div className="flex items-center gap-3 mb-1">
@@ -161,6 +339,22 @@ export default function AcessosPage() {
               Matriz de permissões por perfil de acesso
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* Interactive Helper Alert */}
+      <div 
+        className="p-4 rounded-xl flex items-start gap-3 border text-sm"
+        style={{
+          background: 'rgba(59, 130, 246, 0.05)',
+          borderColor: 'rgba(59, 130, 246, 0.15)',
+          color: '#1E3A8A'
+        }}
+      >
+        <Info className="w-5 h-5 text-blue-500 shrink-0 mt-0.5" />
+        <div>
+          <span className="font-semibold block mb-0.5">Matriz Interativa</span>
+          Você pode clicar em qualquer círculo/ícone na matriz abaixo para alternar ou redefinir a permissão do respectivo módulo. As alterações são persistidas no seu navegador.
         </div>
       </div>
 
@@ -222,9 +416,13 @@ export default function AcessosPage() {
 
                   {/* Permission cells */}
                   {sections.map((s) => {
-                    const perm = permissions[profile.id]?.[s.id] ?? { level: 'none' as AccessLevel };
+                    const perm = matrix[profile.id]?.[s.id] ?? { level: 'none' as AccessLevel };
                     return (
-                      <td key={s.id} className="py-4 px-2">
+                      <td 
+                        key={s.id} 
+                        className="py-4 px-2"
+                        onClick={() => handleTogglePermission(profile.id, s.id)}
+                      >
                         <AccessIcon level={perm.level} note={perm.note} />
                       </td>
                     );
@@ -259,7 +457,7 @@ export default function AcessosPage() {
       {/* Profile details cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 animate-fade-in-up">
         {profiles.map((profile) => {
-          const profilePerms = permissions[profile.id] ?? {};
+          const profilePerms = matrix[profile.id] ?? {};
           const totalSections = sections.length;
           const fullCount = sections.filter(s => profilePerms[s.id]?.level === 'full').length;
           const partialCount = sections.filter(s => profilePerms[s.id]?.level === 'partial').length;
@@ -332,6 +530,107 @@ export default function AcessosPage() {
             </div>
           );
         })}
+      </div>
+
+      {/* Section: Users list with profile changes */}
+      <div 
+        className="rounded-2xl p-6 space-y-6 animate-fade-in-up"
+        style={{
+          background: 'white',
+          border: '1px solid #E2E8F0',
+          boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03)',
+        }}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center">
+              <Users className="w-5 h-5 text-slate-700" />
+            </div>
+            <div>
+              <h2 className="text-xl font-bold text-slate-900">Usuários do Sistema</h2>
+              <p className="text-xs text-slate-500">Mude os perfis e atribuições de acessos de cada usuário</p>
+            </div>
+          </div>
+
+          {/* Search bar */}
+          <div className="relative max-w-md w-full sm:w-72">
+            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Buscar por nome ou CPF..."
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              className="pl-9 pr-4 py-2 w-full text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+            />
+          </div>
+        </div>
+
+        {loadingUsers ? (
+          <div className="flex flex-col items-center justify-center py-12 gap-3">
+            <Loader2 className="w-8 h-8 text-blue-600 animate-spin" />
+            <span className="text-sm text-slate-500">Carregando usuários...</span>
+          </div>
+        ) : filteredUsers.length === 0 ? (
+          <div className="text-center py-12 text-slate-500 text-sm">
+            Nenhum usuário encontrado.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead>
+                <tr className="border-b border-slate-100 text-slate-500 font-semibold">
+                  <th className="pb-3 pl-2">Usuário</th>
+                  <th className="pb-3">CPF</th>
+                  <th className="pb-3">Gabinete</th>
+                  <th className="pb-3">Perfil de Acesso</th>
+                  <th className="pb-3 text-right pr-2">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-50">
+                {filteredUsers.map((u) => (
+                  <tr key={u.id} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="py-4 pl-2">
+                      <div className="font-semibold text-slate-900">{u.nome}</div>
+                      <div className="text-xs text-slate-500">{u.email || 'Sem e-mail'}</div>
+                    </td>
+                    <td className="py-4 text-slate-600 font-mono text-xs">{u.cpf}</td>
+                    <td className="py-4 text-slate-600">
+                      {u.gabinete?.nome_vereador ? `Gab. ${u.gabinete.nome_vereador}` : <span className="text-slate-400 italic">Nenhum</span>}
+                    </td>
+                    <td className="py-4">
+                      {updatingUserId === u.id ? (
+                        <div className="flex items-center gap-1.5 text-xs text-blue-600 font-medium">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Atualizando...</span>
+                        </div>
+                      ) : (
+                        <select
+                          value={getUserValue(u)}
+                          onChange={(e) => handleUserRoleChange(u.id, u.nome, e.target.value)}
+                          className="text-xs font-semibold px-2 py-1.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white text-slate-800"
+                        >
+                          <option value="master">Master</option>
+                          <option value="admin_principal">Chefe de Gabinete</option>
+                          <option value="assessor_interno">Assessor Interno</option>
+                          <option value="assessor_externo">Assessor de Campo</option>
+                        </select>
+                      )}
+                    </td>
+                    <td className="py-4 text-right pr-2">
+                      <span 
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xxs font-bold uppercase ${
+                          u.ativo ? 'bg-green-50 text-green-700 border border-green-150' : 'bg-red-50 text-red-700 border border-red-150'
+                        }`}
+                      >
+                        {u.ativo ? 'Ativo' : 'Inativo'}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ import {
   FileText,
   ChevronRight,
   ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
 
 const navItems = [
@@ -98,10 +99,20 @@ export default function MasterLayout({
           })}
         </nav>
 
+        {/* Alterar Senha */}
+        <Link
+          href="/alterar-senha"
+          onClick={() => setSidebarOpen(false)}
+          className={`dp-sidebar-link mt-auto ${pathname === '/alterar-senha' ? 'dp-sidebar-link-active' : ''}`}
+        >
+          <KeyRound className="w-5 h-5 flex-shrink-0" />
+          <span>Alterar Senha</span>
+        </Link>
+
         {/* Logout */}
         <button
           onClick={handleLogout}
-          className="dp-sidebar-link mt-4 hover:bg-red-500/10 hover:text-red-400"
+          className="dp-sidebar-link mt-2 hover:bg-red-500/10 hover:text-red-400"
         >
           <LogOut className="w-5 h-5 flex-shrink-0" />
           <span>Sair</span>
