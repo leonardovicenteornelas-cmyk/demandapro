@@ -1,0 +1,200 @@
+﻿Diagnose log at 2026-07-07T17:50:29Z
+
+AppPath: C:\Program Files\Git\mingw64\bin\git-credential-manager.exe
+InstallDir: C:\Program Files\Git\mingw64\bin\
+Version: 2.7.3+5fa7116896c82164996a609accd1c5ad90fe730a
+
+------------
+Diagnostic: Environment
+Skipped: False
+Success: True
+Exception: None
+Log:
+OSType: Windows
+OSVersion: 10.0 (build 26200)
+Reading environment variables... OK
+ Variables:
+SESSIONNAME=Console
+ProgramFiles(x86)=C:\Program Files (x86)
+MSYSTEM=MINGW64
+ProgramW6432=C:\Program Files
+windir=C:\Windows
+PROCESSOR_IDENTIFIER=Intel64 Family 6 Model 154 Stepping 4, GenuineIntel
+ZES_ENABLE_SYSMAN=1
+TMP=C:\Users\Leonardo\AppData\Local\Temp
+ALLUSERSPROFILE=C:\ProgramData
+PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.CPL
+ProgramData=C:\ProgramData
+VSCODE_CWD=C:\Users\Leonardo\AppData\Local\Programs\Antigravity IDE
+USERPROFILE=C:\Users\Leonardo
+PROCESSOR_REVISION=9a04
+ANTIGRAVITY_SOURCE_METADATA={"tool":{"conversationId":"a452f823-a822-4199-a0fc-173544d56634","stepIndex":42,"toolCall":{"id":"x69b2o81","name":"run_command","argumentsJson":"{\"CommandLine\":\"git credential-manager diagnose\",\"Cwd\":\"c:\\\\Users\\\\Leonardo\\\\Desktop\\\\Leo\\\\Desenvolvimento de softwere pessoal\\\\demandapro\",\"WaitMsBeforeAsync\":3000,\"toolAction\":\"Checking credential manager status\",\"toolSummary\":\"Git credential manager check\"}","thinkingSignature":"EjQKMgERTTIPF5aLJrLmDUG35NmrkpjhkC9r/z5msFzb8x0hdeORJXXx3JGeaFpGLfZp+Dz7","originalName":"run_command"}}}
+TEMP=C:\Users\Leonardo\AppData\Local\Temp
+FPS_BROWSER_APP_PROFILE_STRING=Internet Explorer
+FPS_BROWSER_USER_PROFILE_STRING=Default
+LOGONSERVER=\\PCMESA
+TERM=xterm-256color
+USERNAME=Leonardo
+SystemRoot=C:\Windows
+CHROME_CRASHPAD_PIPE_NAME=\\.\pipe\crashpad_22760_VIFEWREWAUGBLCBU
+GIT_EXEC_PATH=C:/Program Files/Git/mingw64/libexec/git-core
+PLINK_PROTOCOL=ssh
+EFC_23860_1262719628=1
+PATH=C:/Program Files/Git/mingw64/libexec/git-core;C:\Program Files\Git\mingw64\bin;C:\Program Files\Git\usr\bin;C:\Users\Leonardo\bin;C:/Users/Leonardo/.gemini/antigravity-ide/bin;C:\Program Files (x86)\Common Files\Oracle\Java\java8path;C:\Program Files (x86)\Common Files\Oracle\Java\javapath;C:\Windows\system32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\;C:\Windows\System32\OpenSSH\;C:\Program Files\dotnet\;C:\Program Files\nodejs\;C:\Program Files\GitHub CLI\;C:\Program Files\Git\cmd;C:\Users\Leonardo\AppData\Local\Programs\Python\Python312\Scripts\;C:\Users\Leonardo\AppData\Local\Programs\Python\Python312\;C:\Users\Leonardo\AppData\Local\Programs\Python\Launcher\;C:\Users\Leonardo\AppData\Local\Microsoft\WindowsApps;C:\Users\Leonardo\AppData\Roaming\npm;C:\Users\Leonardo\AppData\Local\Python\bin;C:\Users\Leonardo\AppData\Local\Microsoft\WinGet\Packages\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\ffmpeg-8.1-full_build\bin;C:\Users\Leonardo\AppData\Local\Programs\Antigravity IDE\bin
+OneDrive=C:\Users\Leonardo\OneDrive - HUNTER CORPORATION
+PROCESSOR_ARCHITECTURE=AMD64
+CommonProgramFiles=C:\Program Files\Common Files
+ANTIGRAVITY_TRAJECTORY_ID=6536ce12-1d85-4ffb-8990-2f3a2675e905
+PROCESSOR_LEVEL=6
+EFC_23860_1592913036=1
+LC_CTYPE=C.UTF-8
+HOMEPATH=\Users\Leonardo
+ANTIGRAVITY_AGENT=1
+CommonProgramW6432=C:\Program Files\Common Files
+EFC_23860_2283032206=1
+VSCODE_IPC_HOOK=\\.\pipe\d1fba8fe-1.107.0-main-sock
+DriverData=C:\Windows\System32\Drivers\DriverData
+HOMEDRIVE=C:
+VSCODE_PID=22760
+OneDriveCommercial=C:\Users\Leonardo\OneDrive - HUNTER CORPORATION
+GIT_TRACE2_PARENT_SID=b32d6270-51bc-4641-8c8c-5c000f68d5ef
+SystemDrive=C:
+NUMBER_OF_PROCESSORS=12
+OS=Windows_NT
+EFC_23860_4126798990=1
+ProgramFiles=C:\Program Files
+ComSpec=C:\Windows\system32\cmd.exe
+USERDOMAIN_ROAMINGPROFILE=PCMesa
+HOME=C:\Users\Leonardo
+PSModulePath=C:\Users\Leonardo\Documents\WindowsPowerShell\Modules;C:\Program Files\WindowsPowerShell\Modules;C:\Windows\system32\WindowsPowerShell\v1.0\Modules
+ANTIGRAVITY_CSRF_TOKEN=32083290-662b-4b71-af49-d3890ec84fa3
+ANTIGRAVITY_LS_ADDRESS=localhost:51891
+TMPDIR=C:\Users\Leonardo\AppData\Local\Temp
+APPDATA=C:\Users\Leonardo\AppData\Roaming
+USERDOMAIN=PCMesa
+COMPUTERNAME=PCMESA
+ANTIGRAVITY_EDITOR_APP_ROOT=c:\Users\Leonardo\AppData\Local\Programs\Antigravity IDE\resources\app
+LOCALAPPDATA=C:\Users\Leonardo\AppData\Local
+VSCODE_NLS_CONFIG={"userLocale":"en","osLocale":"pt-br","resolvedLanguage":"en","defaultMessagesFile":"C:\\Users\\Leonardo\\AppData\\Local\\Programs\\Antigravity IDE\\resources\\app\\out\\nls.messages.json","locale":"en","availableLanguages":{}}
+EFC_23860_2775293581=1
+CommonProgramFiles(x86)=C:\Program Files (x86)\Common Files
+EFC_23860_3789132940=1
+COLORTERM=truecolor
+VSCODE_CODE_CACHE_PATH=C:\Users\Leonardo\AppData\Roaming\Antigravity IDE\CachedData\e0b7a2bcf575cfba10528c4e7c10bd3ce2d7769a
+PUBLIC=C:\Users\Public
+GITHUB_TOKEN=github_pat_antigravitydummytoken
+
+
+------------
+Diagnostic: File system
+Skipped: False
+Success: True
+Exception: None
+Log:
+Temporary directory is 'C:\Users\Leonardo\AppData\Local\Temp\'...
+Checking basic file I/O...
+Writing to temporary file 'C:\Users\Leonardo\AppData\Local\Temp\74aa4b988447440da63bbc48'... OK
+Reading from temporary file 'C:\Users\Leonardo\AppData\Local\Temp\74aa4b988447440da63bbc48'... OK
+Deleting temporary file 'C:\Users\Leonardo\AppData\Local\Temp\74aa4b988447440da63bbc48'... OK
+Testing IFileSystem instance...
+UserHomePath: C:\Users\Leonardo
+UserDataDirectoryPath: C:\Users\Leonardo\.gcm
+GetCurrentDirectory(): C:\Users\Leonardo\Desktop\Leo\Desenvolvimento de softwere pessoal\demandapro
+
+------------
+Diagnostic: Networking
+Skipped: False
+Success: True
+Exception: None
+Log:
+Checking networking and HTTP stack...
+Creating HTTP client... OK
+IsNetworkAvailable: True
+Sending HEAD request to http://example.com...Sending HEAD request to https://example.com... OK
+ OK
+Acquiring free TCP port... OK
+Testing local HTTP loopback connections...
+Creating new HTTP listener for http://localhost:61036/... OK
+Waiting for loopback connection... OK
+Writing response... OK
+Waiting for response data... OK
+Loopback connection data OK
+
+------------
+Diagnostic: Git
+Skipped: False
+Success: True
+Exception: None
+Log:
+Getting Git version... OK
+Git version is '2.54.0.windows.1'
+Locating current repository...Git repository at 'C:/Users/Leonardo/Desktop/Leo/Desenvolvimento de softwere pessoal/demandapro/.git'
+ OK
+Listing all Git configuration... OK
+Git configuration:
+file:C:/Program Files/Git/etc/gitconfig	diff.astextplain.textconv=astextplain
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.clean=git-lfs clean -- %f
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.smudge=git-lfs smudge -- %f
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.process=git-lfs filter-process
+file:C:/Program Files/Git/etc/gitconfig	filter.lfs.required=true
+file:C:/Program Files/Git/etc/gitconfig	http.sslbackend=schannel
+file:C:/Program Files/Git/etc/gitconfig	core.autocrlf=true
+file:C:/Program Files/Git/etc/gitconfig	core.fscache=true
+file:C:/Program Files/Git/etc/gitconfig	core.symlinks=false
+file:C:/Program Files/Git/etc/gitconfig	pull.rebase=false
+file:C:/Program Files/Git/etc/gitconfig	credential.helper=manager
+file:C:/Program Files/Git/etc/gitconfig	credential.https://dev.azure.com.usehttppath=true
+file:C:/Program Files/Git/etc/gitconfig	init.defaultbranch=master
+file:C:/Users/Leonardo/.gitconfig	filter.lfs.process=git-lfs filter-process
+file:C:/Users/Leonardo/.gitconfig	filter.lfs.required=true
+file:C:/Users/Leonardo/.gitconfig	filter.lfs.clean=git-lfs clean -- %f
+file:C:/Users/Leonardo/.gitconfig	filter.lfs.smudge=git-lfs smudge -- %f
+file:C:/Users/Leonardo/.gitconfig	user.name=Leonardohunter22
+file:C:/Users/Leonardo/.gitconfig	user.email=leonardo@hunterinvestimentos.com.br
+file:.git/config	core.repositoryformatversion=0
+file:.git/config	core.filemode=false
+file:.git/config	core.bare=false
+file:.git/config	core.logallrefupdates=true
+file:.git/config	core.symlinks=false
+file:.git/config	core.ignorecase=true
+file:.git/config	remote.origin.url=https://github.com/leonardovicenteornelas-cmyk/demandapro.git
+file:.git/config	remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*
+file:.git/config	branch.main.remote=origin
+file:.git/config	branch.main.merge=refs/heads/main
+
+
+------------
+Diagnostic: Credential storage
+Skipped: False
+Success: True
+Exception: None
+Log:
+ICredentialStore instance is of type: CredentialStore
+Writing test credential... OK
+Reading test credential... OK
+Deleting test credential... OK
+
+------------
+Diagnostic: Microsoft authentication (AAD/MSA)
+Skipped: False
+Success: True
+Exception: None
+Log:
+Broker is not enabled.
+Flow type is: Auto
+Gathering MSAL token cache data... OK
+CacheDirectory: C:\Users\Leonardo\AppData\Local\.IdentityService
+CacheFileName: msal.cache
+CacheFilePath: C:\Users\Leonardo\AppData\Local\.IdentityService\msal.cache
+Creating cache helper... OK
+Verifying MSAL token cache persistence... OK
+
+------------
+Diagnostic: GitHub API
+Skipped: False
+Success: True
+Exception: None
+Log:
+Using 'https://github.com/' as API target.
+Querying '/meta' endpoint... OK
+

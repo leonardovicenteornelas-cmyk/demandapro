@@ -141,7 +141,11 @@ export async function middleware(request: NextRequest) {
           case 'master':
             return userData.role === 'master';
           case 'admin':
-            return ['master', 'admin_principal', 'admin_gestor'].includes(userData.role);
+            // Assessor Parlamentar Interno (assessor + pode_registrar_demandas) also gets admin access
+            return (
+              ['master', 'admin_principal', 'admin_gestor'].includes(userData.role) ||
+              (userData.role === 'assessor' && userData.pode_registrar_demandas)
+            );
           case 'assessor':
             // assessor role OR any admin with pode_registrar_demandas flag
             return (

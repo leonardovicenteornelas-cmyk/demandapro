@@ -206,7 +206,7 @@ export default function AprovacoesPage() {
                         className="px-2 py-0.5 rounded-full text-xs font-medium"
                         style={{ background: '#F1F5F9', color: '#475569' }}
                       >
-                        {u.pode_registrar_demandas ? 'Assessor Interno' : 'Assessor de Campo'}
+                        {u.pode_registrar_demandas ? 'Assessor Parlamentar — Acesso Ampliado' : 'Assessor Parlamentar'}
                       </span>
                     </div>
                     <p className="font-semibold" style={{ color: '#0F172A' }}>{u.nome}</p>
@@ -286,7 +286,7 @@ export default function AprovacoesPage() {
                             color: u.pode_registrar_demandas ? '#059669' : '#475569',
                           }}
                         >
-                          {u.pode_registrar_demandas ? 'Interno' : 'Campo'}
+                          {u.pode_registrar_demandas ? 'Acesso Ampliado' : 'Campo'}
                         </span>
                       </td>
                       <td style={{ color: '#94A3B8', fontSize: '13px' }}>

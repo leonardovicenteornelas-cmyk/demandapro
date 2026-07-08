@@ -4,11 +4,13 @@ import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
-import { ClipboardList, LogOut, Home, FilePlus, ArrowLeftRight } from 'lucide-react';
+import { ClipboardList, LogOut, Home, FilePlus, ArrowLeftRight, BarChart3, FileText } from 'lucide-react';
 
 const navItems = [
   { href: '/assessor', label: 'Início', icon: Home },
   { href: '/assessor/nova-demanda', label: 'Nova Demanda', icon: FilePlus },
+  { href: '/assessor/meu-painel', label: 'Meu Painel', icon: BarChart3 },
+  { href: '/assessor/relatorios', label: 'Relatórios', icon: FileText },
 ];
 
 export default function AssessorLayout({

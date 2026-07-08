@@ -32,7 +32,7 @@ export default function NovaDemandaPage() {
   const [numeroGerado, setNumeroGerado] = useState(0);
   const [error, setError] = useState('');
   const [section1Open, setSection1Open] = useState(true);
-  const [section2Open, setSection2Open] = useState(false);
+  const [section2Open, setSection2Open] = useState(true);
   const [nomeVereador, setNomeVereador] = useState('');
 
   // Cidadão fields

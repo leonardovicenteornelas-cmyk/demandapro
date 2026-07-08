@@ -258,7 +258,7 @@ export default function AssessoresPage() {
                         </span>
                         {a.pode_registrar_demandas && (
                           <span className="dp-badge" style={{ background: 'rgba(16,185,129,0.1)', color: '#059669' }}>
-                            Interno
+                            {a.pode_registrar_demandas ? 'Acesso Ampliado' : 'Campo'}
                           </span>
                         )}
                       </div>
@@ -299,7 +299,7 @@ export default function AssessoresPage() {
                   <CheckCircle className="w-8 h-8" style={{ color: '#047857' }} />
                 </div>
                 <h3 className="text-xl font-bold mb-2" style={{ color: '#0F172A' }}>
-                  {assessorInterno ? 'Assessor Interno' : 'Assessor'} criado!
+                  {assessorInterno ? 'Assessor Parlamentar — Acesso Ampliado' : 'Assessor Parlamentar'} criado!
                 </h3>
 
                 <div className="text-left space-y-3 my-6 p-4 rounded-xl" style={{ background: '#F8FAFC' }}>
@@ -383,10 +383,10 @@ export default function AssessoresPage() {
                     <div>
                       <p className="text-sm font-medium" style={{ color: '#0F172A' }}>
                         <ShieldCheck className="w-4 h-4 inline mr-1" />
-                        Assessor Interno
+                        Assessor Parlamentar — Acesso Ampliado
                       </p>
                       <p className="text-xs" style={{ color: '#64748B' }}>
-                        Além de registrar demandas, terá acesso ao painel interno.
+                        Além de registrar demandas, terá acesso ao painel interno do gabinete.
                       </p>
                     </div>
                   </div>

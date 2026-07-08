@@ -60,9 +60,15 @@ export default function SelecionarPerfilPage() {
           return;
         }
 
-        // Pure assessor externo: go directly, no selection needed
+        // Assessor Parlamentar de Campo: vai direto para /assessor (sem selecao)
         if (userData.role === 'assessor' && !userData.pode_registrar_demandas) {
           router.replace('/assessor');
+          return;
+        }
+
+        // Assessor Parlamentar Interno: vai direto para o painel admin
+        if (userData.role === 'assessor' && userData.pode_registrar_demandas) {
+          router.replace('/admin/dashboard');
           return;
         }
 
@@ -158,7 +164,7 @@ export default function SelecionarPerfilPage() {
   const roleSubtitles: Record<string, string> = {
     admin_principal: 'Chefe de Gabinete',
     admin_gestor: 'Gestor',
-    assessor: 'Assessor Interno',
+    assessor: podeRegistrarDemandas ? 'Assessor Parlamentar — Acesso Ampliado' : 'Assessor Parlamentar',
   };
   const roleLabel = roleSubtitles[role] || '';
 
