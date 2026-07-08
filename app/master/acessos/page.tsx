@@ -250,48 +250,79 @@ export default function AcessosPage() {
     showToast('Permissão atualizada na matriz!');
   };
 
-  // Update user profile
-  const handleUserRoleChange = async (userId: string, nome: string, targetValue: string) => {
-    setUpdatingUserId(userId);
-    let roleToSave: 'master' | 'admin_principal' | 'admin_gestor' | 'assessor' = 'assessor';
-    let isInterno = false;
+  // Helper to check if a specific profile is active for a user
+  const checkUserProfileActive = (u: UsuarioRow, profileId: string): boolean => {
+    if (profileId === 'master') {
+      return u.role === 'master';
+    }
+    if (profileId === 'chefe') {
+      return u.role === 'admin_principal' || u.role === 'admin_gestor';
+    }
+    if (profileId === 'assessor_int') {
+      return !!u.pode_registrar_demandas;
+    }
+    if (profileId === 'assessor_ext') {
+      return u.role === 'assessor' && !u.pode_registrar_demandas;
+    }
+    return false;
+  };
 
-    if (targetValue === 'master') {
-      roleToSave = 'master';
-    } else if (targetValue === 'admin_principal') {
-      roleToSave = 'admin_principal';
-    } else if (targetValue === 'assessor_interno') {
-      roleToSave = 'assessor';
-      isInterno = true;
-    } else if (targetValue === 'assessor_externo') {
-      roleToSave = 'assessor';
-      isInterno = false;
+  // Toggle user profile checkbox
+  const handleToggleProfile = async (u: UsuarioRow, profileId: string, checked: boolean) => {
+    setUpdatingUserId(u.id);
+
+    let newRole = u.role as 'master' | 'admin_principal' | 'admin_gestor' | 'assessor';
+    let newPodeRegistrar = !!u.pode_registrar_demandas;
+
+    if (profileId === 'master') {
+      if (checked) {
+        newRole = 'master';
+        newPodeRegistrar = false;
+      } else {
+        newRole = 'assessor';
+        newPodeRegistrar = false;
+      }
+    } 
+    else if (profileId === 'chefe') {
+      if (checked) {
+        newRole = 'admin_principal';
+      } else {
+        newRole = 'assessor';
+      }
+    } 
+    else if (profileId === 'assessor_int') {
+      if (checked) {
+        newPodeRegistrar = true;
+        if (newRole === 'master') {
+          newRole = 'assessor';
+        }
+      } else {
+        newPodeRegistrar = false;
+      }
+    } 
+    else if (profileId === 'assessor_ext') {
+      if (checked) {
+        newRole = 'assessor';
+        newPodeRegistrar = false;
+      } else {
+        newRole = 'assessor';
+        newPodeRegistrar = true;
+      }
     }
 
     try {
-      const result = await updateUserRole(userId, roleToSave, isInterno);
+      const result = await updateUserRole(u.id, newRole, newPodeRegistrar);
       if (result.success) {
-        // Also update local state
-        setUsuarios(prev => prev.map(u => u.id === userId ? { ...u, role: roleToSave, pode_registrar_demandas: isInterno } : u));
-        showToast(`Perfil de ${nome} atualizado com sucesso!`);
+        setUsuarios(prev => prev.map(usr => usr.id === u.id ? { ...usr, role: newRole, pode_registrar_demandas: newPodeRegistrar } : usr));
+        showToast(`Perfis de ${u.nome} atualizados com sucesso!`);
       } else {
-        showToast(result.error || 'Erro ao atualizar perfil', true);
+        showToast(result.error || 'Erro ao atualizar perfis', true);
       }
     } catch (err: any) {
       showToast(err.message || 'Erro ao processar alteração', true);
     } finally {
       setUpdatingUserId(null);
     }
-  };
-
-  // Get selected value for user select dropdown
-  const getUserValue = (u: UsuarioRow) => {
-    if (u.role === 'master') return 'master';
-    if (u.role === 'admin_principal') return 'admin_principal';
-    if (u.role === 'assessor') {
-      return u.pode_registrar_demandas ? 'assessor_interno' : 'assessor_externo';
-    }
-    return 'assessor_externo';
   };
 
   // Filter users by search input
@@ -604,16 +635,27 @@ export default function AcessosPage() {
                           <span>Atualizando...</span>
                         </div>
                       ) : (
-                        <select
-                          value={getUserValue(u)}
-                          onChange={(e) => handleUserRoleChange(u.id, u.nome, e.target.value)}
-                          className="text-xs font-semibold px-2 py-1.5 rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-blue-500 bg-white text-slate-800"
-                        >
-                          <option value="master">Master</option>
-                          <option value="admin_principal">Chefe de Gabinete</option>
-                          <option value="assessor_interno">Assessor Interno</option>
-                          <option value="assessor_externo">Assessor de Campo</option>
-                        </select>
+                        <div className="flex flex-wrap gap-4 items-center">
+                          {profiles.map((profile) => {
+                            const isChecked = checkUserProfileActive(u, profile.id);
+                            return (
+                              <label
+                                key={profile.id}
+                                className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold select-none hover:opacity-80 transition-opacity"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(e) => handleToggleProfile(u, profile.id, e.target.checked)}
+                                  className="w-4 h-4 rounded border-slate-350 text-blue-600 focus:ring-blue-500"
+                                />
+                                <span style={{ color: profile.color }}>
+                                  {profile.label}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
                       )}
                     </td>
                     <td className="py-4 text-right pr-2">
