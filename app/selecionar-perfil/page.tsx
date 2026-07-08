@@ -66,13 +66,13 @@ export default function SelecionarPerfilPage() {
           return;
         }
 
-        // Admin Gestor: vai direto para o painel admin (sem selecao)
-        if (userData.role === 'admin_gestor') {
+        // Chefe de Gabinete sem acesso ampliado: vai direto para o painel admin (sem selecao)
+        if (userData.role === 'admin_principal' && !userData.pode_registrar_demandas) {
           router.replace('/admin/dashboard');
           return;
         }
 
-        // Master: goes directly to panel
+        // Master: vai direto para o painel master
         if (userData.role === 'master') {
           router.replace('/master/painel');
           return;
@@ -98,60 +98,19 @@ export default function SelecionarPerfilPage() {
 
   const firstName = nomeUsuario.split(' ')[0] || '';
 
-  // ─── Build profile cards based on role ───────────────────────────────────────
+  // ─── Build profile cards based on active profile combinations ─────────────────
   const cards: ProfileCard[] = [];
 
-  // "Registrar Demanda" card — shown for:
-  // - assessor interno (assessor + pode_registrar_demandas)
-  // - admin_principal (chefe de gabinete)
-  if (role === 'assessor' || role === 'admin_principal') {
-    cards.push({
-      id: 'card-registrar-demanda',
-      icon: FilePlus,
-      label: 'Registrar Demanda',
-      description: 'Abrir nova demanda para um cidadão',
-      href: '/assessor',
-      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
-      glowColor: 'rgba(245, 166, 35, 0.3)',
-      borderHover: 'rgba(245, 166, 35, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
-    });
-  }
+  const hasChefe = role === 'admin_principal' || role === 'admin_gestor';
+  const hasAssessorInt = podeRegistrarDemandas && role !== 'master';
+  const hasAssessorExt = role === 'admin_gestor' || (role === 'assessor' && !podeRegistrarDemandas);
 
-  // "Painel Interno" card — shown for:
-  // - assessor interno (has access to internal features)
-  // - admin_gestor
-  // - admin_principal
-  if (
-    (role === 'assessor' && podeRegistrarDemandas) ||
-    role === 'admin_gestor' ||
-    role === 'admin_principal'
-  ) {
+  if (hasChefe) {
     cards.push({
-      id: 'card-painel-interno',
-      icon: ClipboardList,
-      label: 'Painel Interno',
-      description: 'Visualizar demandas, relatórios e dados internos',
-      href: '/admin/dashboard',
-      gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
-      glowColor: 'rgba(59, 130, 246, 0.3)',
-      borderHover: 'rgba(59, 130, 246, 0.4)',
-      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)',
-    });
-  }
-
-  // "Gestão do Gabinete" card — shown for:
-  // - admin_gestor
-  // - admin_principal (chefe de gabinete, label: Gestão)
-  if (role === 'admin_gestor' || role === 'admin_principal') {
-    cards.push({
-      id: 'card-gestao',
-      icon: role === 'admin_principal' ? Building2 : LayoutDashboard,
-      label: role === 'admin_principal' ? 'Gestão do Gabinete' : 'Gestão',
-      description:
-        role === 'admin_principal'
-          ? 'Dashboard completo, relatórios e configurações'
-          : 'Gerenciar demandas, relatórios e configurações',
+      id: 'card-chefe',
+      icon: Building2,
+      label: 'Chefe de Gabinete',
+      description: 'Painel completo de gestão, relatórios e configurações',
       href: '/admin/dashboard',
       gradient: 'linear-gradient(135deg, #5B21B6, #8B5CF6)',
       glowColor: 'rgba(139, 92, 246, 0.3)',
@@ -160,13 +119,40 @@ export default function SelecionarPerfilPage() {
     });
   }
 
-  // Role label for subtitle
-  const roleSubtitles: Record<string, string> = {
-    admin_principal: 'Chefe de Gabinete',
-    admin_gestor: 'Gestor',
-    assessor: podeRegistrarDemandas ? 'Assessor Parlamentar — Acesso Ampliado' : 'Assessor Parlamentar',
-  };
-  const roleLabel = roleSubtitles[role] || '';
+  if (hasAssessorInt) {
+    cards.push({
+      id: 'card-assessor-interno',
+      icon: ClipboardList,
+      label: 'Assessor Interno',
+      description: 'Visualizar painel de controle e acompanhar demandas',
+      href: '/admin/dashboard',
+      gradient: 'linear-gradient(135deg, #1E40AF, #3B82F6)',
+      glowColor: 'rgba(59, 130, 246, 0.3)',
+      borderHover: 'rgba(59, 130, 246, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.1)',
+    });
+  }
+
+  if (hasAssessorExt || hasAssessorInt) {
+    cards.push({
+      id: 'card-assessor-externo',
+      icon: FilePlus,
+      label: hasAssessorExt ? 'Assessor de Campo' : 'Registrar Demanda',
+      description: 'Abertura e registro rápido de novas demandas',
+      href: '/assessor',
+      gradient: 'linear-gradient(135deg, #D48B10, #F5A623)',
+      glowColor: 'rgba(245, 166, 35, 0.3)',
+      borderHover: 'rgba(245, 166, 35, 0.4)',
+      shadowHover: '0 20px 40px rgba(0, 0, 0, 0.3), 0 0 20px rgba(245, 166, 35, 0.1)',
+    });
+  }
+
+  // Dynamic role label for subtitle
+  const activeProfilesList = [];
+  if (hasChefe) activeProfilesList.push('Chefe de Gabinete');
+  if (hasAssessorInt) activeProfilesList.push('Assessor Interno');
+  if (hasAssessorExt) activeProfilesList.push('Assessor de Campo');
+  const roleLabel = activeProfilesList.join(' + ') || '';
 
   if (loading) {
     return (

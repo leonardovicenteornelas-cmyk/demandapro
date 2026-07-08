@@ -259,17 +259,23 @@ export default function AcessosPage() {
       return u.role === 'admin_principal' || u.role === 'admin_gestor';
     }
     if (profileId === 'assessor_int') {
-      return !!u.pode_registrar_demandas;
+      return u.pode_registrar_demandas === true && u.role !== 'master';
     }
     if (profileId === 'assessor_ext') {
-      return u.role === 'assessor' && !u.pode_registrar_demandas;
+      return u.role === 'admin_gestor' || (u.role === 'assessor' && !u.pode_registrar_demandas);
     }
     return false;
   };
 
-  // Toggle user profile checkbox
+  // Toggle user profile checkbox with multi-profile support mapped to role/pode_registrar_demandas
   const handleToggleProfile = async (u: UsuarioRow, profileId: string, checked: boolean) => {
     setUpdatingUserId(u.id);
+
+    // Current states
+    const currentMaster = u.role === 'master';
+    let currentChefe = u.role === 'admin_principal' || u.role === 'admin_gestor';
+    let currentAssessorInt = u.pode_registrar_demandas === true && u.role !== 'master';
+    let currentAssessorExt = u.role === 'admin_gestor' || (u.role === 'assessor' && !u.pode_registrar_demandas);
 
     let newRole = u.role as 'master' | 'admin_principal' | 'admin_gestor' | 'assessor';
     let newPodeRegistrar = !!u.pode_registrar_demandas;
@@ -282,31 +288,35 @@ export default function AcessosPage() {
         newRole = 'assessor';
         newPodeRegistrar = false;
       }
-    } 
-    else if (profileId === 'chefe') {
-      if (checked) {
-        newRole = 'admin_principal';
-      } else {
-        newRole = 'assessor';
-      }
-    } 
-    else if (profileId === 'assessor_int') {
-      if (checked) {
-        newPodeRegistrar = true;
-        if (newRole === 'master') {
-          newRole = 'assessor';
+    } else {
+      // Toggle the target role
+      if (profileId === 'chefe') currentChefe = checked;
+      if (profileId === 'assessor_int') currentAssessorInt = checked;
+      if (profileId === 'assessor_ext') currentAssessorExt = checked;
+
+      // Map combinations
+      if (currentChefe) {
+        if (currentAssessorInt && currentAssessorExt) {
+          newRole = 'admin_gestor';
+          newPodeRegistrar = true;
+        } else if (currentAssessorInt) {
+          newRole = 'admin_principal';
+          newPodeRegistrar = true;
+        } else if (currentAssessorExt) {
+          newRole = 'admin_gestor';
+          newPodeRegistrar = false;
+        } else {
+          newRole = 'admin_principal';
+          newPodeRegistrar = false;
         }
       } else {
-        newPodeRegistrar = false;
-      }
-    } 
-    else if (profileId === 'assessor_ext') {
-      if (checked) {
-        newRole = 'assessor';
-        newPodeRegistrar = false;
-      } else {
-        newRole = 'assessor';
-        newPodeRegistrar = true;
+        if (currentAssessorInt) {
+          newRole = 'assessor';
+          newPodeRegistrar = true;
+        } else {
+          newRole = 'assessor';
+          newPodeRegistrar = false;
+        }
       }
     }
 
@@ -635,21 +645,21 @@ export default function AcessosPage() {
                           <span>Atualizando...</span>
                         </div>
                       ) : (
-                        <div className="flex flex-wrap gap-4 items-center">
+                        <div className="grid grid-cols-2 gap-x-4 gap-y-2 py-1 max-w-[340px]">
                           {profiles.map((profile) => {
                             const isChecked = checkUserProfileActive(u, profile.id);
                             return (
                               <label
                                 key={profile.id}
-                                className="inline-flex items-center gap-1.5 cursor-pointer text-xs font-semibold select-none hover:opacity-80 transition-opacity"
+                                className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold select-none hover:opacity-85 transition-opacity"
                               >
                                 <input
                                   type="checkbox"
                                   checked={isChecked}
                                   onChange={(e) => handleToggleProfile(u, profile.id, e.target.checked)}
-                                  className="w-4 h-4 rounded border-slate-350 text-blue-600 focus:ring-blue-500"
+                                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                                 />
-                                <span style={{ color: profile.color }}>
+                                <span style={{ color: profile.color }} className="text-xxs uppercase tracking-wider font-bold">
                                   {profile.label}
                                 </span>
                               </label>
