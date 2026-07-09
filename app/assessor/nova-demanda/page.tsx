@@ -62,6 +62,7 @@ export default function NovaDemandaPage() {
   const [providencias, setProvidencias] = useState('');
   const [foto, setFoto] = useState<File | null>(null);
   const [fotoPreview, setFotoPreview] = useState<string | null>(null);
+  const [fotoUploadError, setFotoUploadError] = useState('');
 
   // Location state
   const [showLocationModal, setShowLocationModal] = useState(false);
@@ -294,7 +295,12 @@ export default function NovaDemandaPage() {
           .from('fotos-demandas')
           .upload(path, foto, { upsert: true });
 
-        if (!uploadError) {
+        if (uploadError) {
+          // Mostra aviso mas não bloqueia o salvamento da demanda
+          setFotoUploadError(
+            `Atenção: não foi possível fazer o upload da foto (${uploadError.message}). A demanda será salva sem imagem.`
+          );
+        } else {
           const { data: urlData } = supabase.storage
             .from('fotos-demandas')
             .getPublicUrl(path);
@@ -850,6 +856,7 @@ export default function NovaDemandaPage() {
                           e.stopPropagation();
                           setFoto(null);
                           setFotoPreview(null);
+                          setFotoUploadError('');
                           setCurrentLocation(null);
                           setLocationChoice(null);
                           setLocationAddress('');
@@ -883,8 +890,19 @@ export default function NovaDemandaPage() {
                   accept="image/*"
                   capture="environment"
                   className="hidden"
-                  onChange={handleFoto}
+                  onChange={(e) => { setFotoUploadError(''); handleFoto(e); }}
                 />
+
+                {/* Erro de upload de foto */}
+                {fotoUploadError && (
+                  <div
+                    className="mt-2 flex items-start gap-2 px-3 py-2 rounded-lg text-xs animate-fade-in"
+                    style={{ background: '#FEF3C7', color: '#92400E', border: '1px solid #FDE68A' }}
+                  >
+                    <span className="flex-shrink-0 mt-0.5">⚠️</span>
+                    <span>{fotoUploadError}</span>
+                  </div>
+                )}
 
                 {/* Location info badge */}
                 {locationChoice === 'current' && currentLocation && (

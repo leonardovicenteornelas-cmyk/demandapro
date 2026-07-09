@@ -22,6 +22,9 @@ import {
   Phone,
   Briefcase,
   CheckCircle,
+  Copy,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import Link from 'next/link';
 import { DEMANDA_STATUS_CONFIG, type DemandaStatus } from '@/lib/types';
@@ -71,11 +74,16 @@ export default function GestaoDemandasPage() {
   const [oficioTarget, setOficioTarget] = useState('');
   const [oficioNum, setOficioNum] = useState('');
   const [oficioObs, setOficioObs] = useState('');
+  const [expandMinuta, setExpandMinuta] = useState(false);
   const [finalizarStatus, setFinalizarStatus] = useState<'concluido' | 'arquivado'>('concluido');
   const [finalizarObs, setFinalizarObs] = useState('');
 
   const [savingAction, setSavingAction] = useState(false);
   const [toast, setToast] = useState('');
+  
+  // Dados do Gabinete e Parâmetros
+  const [gabinete, setGabinete] = useState<any>(null);
+  const [parametrosOficio, setParametrosOficio] = useState<any>(null);
 
   const supabase = useSupabase();
 
@@ -94,11 +102,27 @@ export default function GestaoDemandasPage() {
       if (!userData?.gabinete_id) return;
       const gid = userData.gabinete_id;
 
+      // Carrega dados do gabinete
+      const { data: gabData } = await supabase
+        .from('gabinetes')
+        .select('*, camara:camaras(cidade)')
+        .eq('id', gid)
+        .single();
+      if (gabData) setGabinete(gabData);
+
+      // Carrega parâmetros do ofício
+      const { data: paramData } = await supabase
+        .from('parametros_oficio')
+        .select('*')
+        .eq('gabinete_id', gid)
+        .single();
+      if (paramData) setParametrosOficio(paramData);
+
       // Carrega demandas
       const { data } = await supabase
         .from('demandas')
         .select(
-          'id, numero_sequencial, status, descricao, encaminhado_para, providencias_tomadas, foto_url, pdf_url, docx_url, data_criacao, categoria:categorias_demanda(nome, icone), cidadao:cidadaos(nome, bairro, rua, numero, telefone_celular, email, profissao, indicacao), assessor:usuarios!demandas_assessor_id_fkey(id, nome)'
+          'id, numero_sequencial, status, descricao, encaminhado_para, providencias_tomadas, foto_url, pdf_url, data_criacao, categoria:categorias_demanda(nome, icone), cidadao:cidadaos(nome, bairro, rua, numero, telefone_celular, email, profissao, indicacao), assessor:usuarios!demandas_assessor_id_fkey(id, nome)'
         )
         .eq('gabinete_id', gid)
         .order('data_criacao', { ascending: false });
@@ -168,6 +192,7 @@ export default function GestaoDemandasPage() {
       setOficioTarget('');
       setOficioNum('');
       setOficioObs('');
+      setExpandMinuta(false);
       setSelectedDemanda(null);
       showToastMsg('Demanda encaminhada e Ofício registrado!');
       loadData();
@@ -177,6 +202,78 @@ export default function GestaoDemandasPage() {
     } finally {
       setSavingAction(false);
     }
+  };
+
+  const getRenderedMinuta = (demanda: DemandaRow | null, targetOrgao: string) => {
+    if (!demanda) return '';
+
+    const defaultTemplate = `Ao Ilmo. Sr.(a) Secretário(a) da {{orgao}},
+
+O Gabinete do {{cargo}} {{nome_vereador}} ({{partido}}), da Câmara Municipal de {{cidade}}, vem por meio deste solicitar providências quanto à seguinte demanda:
+
+Categoria: {{categoria}}
+Solicitante: {{nome_cidadao}}
+Endereço: {{endereco}}
+Telefone: {{telefone}}
+
+Descrição da solicitação:
+{{descricao}}
+
+Providências já tomadas:
+{{providencias}}
+
+Atenciosamente,
+Gabinete do {{cargo}} {{nome_vereador}}
+Câmara Municipal de {{cidade}}
+
+Demanda nº {{numero_demanda}} — {{data}}`;
+
+    const template = parametrosOficio?.template_minuta || defaultTemplate;
+    const nomeVereador = parametrosOficio?.nome_vereador_oficio || gabinete?.nome_vereador || '';
+    const cargo = parametrosOficio?.cargo_oficio || 'Vereador';
+    const partido = gabinete ? `${gabinete.partido || ''}${gabinete.numero_partido ? ` - ${gabinete.numero_partido}` : ''}` : '';
+    const cidade = gabinete?.camara?.cidade || '';
+
+    // Build endereço completo
+    const endParts = [
+      demanda.cidadao?.rua,
+      demanda.cidadao?.numero,
+      demanda.cidadao?.bairro,
+    ].filter(Boolean);
+    const endereco = endParts.join(', ');
+
+    const telefone = demanda.cidadao?.telefone_celular || '—';
+
+    const formatDateLocal = (dateStr: string) => {
+      try {
+        const d = new Date(dateStr);
+        return d.toLocaleDateString('pt-BR', {
+          day: '2-digit',
+          month: 'long',
+          year: 'numeric',
+        });
+      } catch {
+        return dateStr;
+      }
+    };
+
+    return template
+      .replace(/\{\{orgao\}\}/g, targetOrgao || '(Órgão não especificado)')
+      .replace(/\{\{setor\}\}/g, '')
+      .replace(/\{\{nome_cidadao\}\}/g, demanda.cidadao?.nome || '')
+      .replace(/\{\{endereco\}\}/g, endereco)
+      .replace(/\{\{telefone\}\}/g, telefone)
+      .replace(/\{\{categoria\}\}/g, demanda.categoria?.nome || '')
+      .replace(/\{\{descricao\}\}/g, demanda.descricao)
+      .replace(/\{\{providencias\}\}/g, demanda.providencias_tomadas || 'Nenhuma até o momento.')
+      .replace(/\{\{nome_vereador\}\}/g, nomeVereador)
+      .replace(/\{\{nome_vereador_upper\}\}/g, nomeVereador.toUpperCase())
+      .replace(/\{\{partido\}\}/g, partido)
+      .replace(/\{\{cargo\}\}/g, cargo)
+      .replace(/\{\{cargo_upper\}\}/g, cargo.toUpperCase())
+      .replace(/\{\{numero_demanda\}\}/g, String(demanda.numero_sequencial).padStart(3, '0'))
+      .replace(/\{\{data\}\}/g, formatDateLocal(demanda.data_criacao))
+      .replace(/\{\{cidade\}\}/g, cidade);
   };
 
   // Finalizar/Arquivar Demanda
@@ -423,7 +520,7 @@ export default function GestaoDemandasPage() {
                     <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                       {d.status === 'em_aberto' && (
                         <button
-                          onClick={() => { setSelectedDemanda(d); setOficioTarget(''); setOficioNum(''); setOficioObs(''); setShowOficioModal(true); }}
+                          onClick={() => { setSelectedDemanda(d); setOficioTarget(''); setOficioNum(''); setOficioObs(''); setExpandMinuta(false); setShowOficioModal(true); }}
                           className="dp-btn dp-btn-primary dp-btn-sm text-xs py-1"
                         >
                           <Send className="w-3 h-3" /> Mandar Ofício
@@ -460,13 +557,13 @@ export default function GestaoDemandasPage() {
       {/* ─── MODAL: MANDAR OFÍCIO ────────────────────────────────────────────── */}
       {showOficioModal && selectedDemanda && (
         <>
-          <div className="dp-overlay" onClick={() => setShowOficioModal(false)} />
+          <div className="dp-overlay" onClick={() => { setShowOficioModal(false); setExpandMinuta(false); }} />
           <div className="dp-modal">
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-bold" style={{ color: '#0F172A' }}>
                 Registrar Envio de Ofício
               </h3>
-              <button onClick={() => setShowOficioModal(false)} className="p-1 rounded hover:bg-gray-100">
+              <button onClick={() => { setShowOficioModal(false); setExpandMinuta(false); }} className="p-1 rounded hover:bg-gray-100">
                 <X className="w-5 h-5" style={{ color: '#64748B' }} />
               </button>
             </div>
@@ -518,25 +615,63 @@ export default function GestaoDemandasPage() {
                 />
               </div>
 
-              {selectedDemanda.docx_url && (
-                <div className="p-3 rounded-lg border text-xs" style={{ background: '#F8FAFC', borderColor: '#E2E8F0' }}>
-                  <p className="font-semibold text-gray-700">Minuta Oficial Disponível:</p>
-                  <p className="text-gray-500 mt-0.5">Use a minuta automática para gerar o ofício.</p>
-                  <a
-                    href={selectedDemanda.docx_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-blue-600 font-bold mt-2 hover:underline"
-                  >
-                    <Download className="w-3.5 h-3.5" /> Baixar Minuta (.docx)
-                  </a>
-                </div>
-              )}
+              {/* Expandable Minuta Preview */}
+              <div className="border rounded-lg overflow-hidden" style={{ borderColor: '#E2E8F0' }}>
+                <button
+                  type="button"
+                  onClick={() => setExpandMinuta(!expandMinuta)}
+                  className="w-full flex items-center justify-between p-3 bg-gray-50 hover:bg-gray-100 transition-colors text-xs font-semibold text-gray-700"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <FileText className="w-4 h-4 text-blue-600" />
+                    Visualizar Minuta do Ofício
+                  </span>
+                  {expandMinuta ? <ChevronUp className="w-4 h-4 text-gray-500" /> : <ChevronDown className="w-4 h-4 text-gray-500" />}
+                </button>
+                
+                {expandMinuta && (
+                  <div className="p-3 bg-white border-t" style={{ borderColor: '#E2E8F0' }}>
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-[10px] text-gray-400 font-medium">Você pode copiar o texto abaixo para enviar:</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const text = getRenderedMinuta(selectedDemanda, oficioTarget);
+                          navigator.clipboard.writeText(text);
+                          showToastMsg('Minuta copiada para a área de transferência!');
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline"
+                      >
+                        <Copy className="w-3.5 h-3.5" /> Copiar Texto
+                      </button>
+                    </div>
+                    <pre 
+                      className="w-full p-2 bg-gray-50 rounded border text-[11px] text-gray-600 font-mono overflow-y-auto whitespace-pre-wrap max-h-48"
+                      style={{ borderColor: '#E2E8F0' }}
+                    >
+                      {getRenderedMinuta(selectedDemanda, oficioTarget)}
+                    </pre>
+                    {selectedDemanda.docx_url && (
+                      <div className="mt-2 pt-2 border-t text-[11px] text-gray-500 flex items-center justify-between" style={{ borderColor: '#F1F5F9' }}>
+                        <span>Ou se preferir o arquivo formatado:</span>
+                        <a
+                          href={selectedDemanda.docx_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-blue-600 font-bold hover:underline"
+                        >
+                          <Download className="w-3.5 h-3.5" /> Baixar Minuta (.docx)
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
 
               <div className="flex gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setShowOficioModal(false)}
+                  onClick={() => { setShowOficioModal(false); setExpandMinuta(false); }}
                   className="dp-btn dp-btn-outline flex-1"
                 >
                   Cancelar

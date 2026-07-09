@@ -357,40 +357,71 @@ export async function createDemanda(params: {
       };
     }
 
-    // 2. Get next sequential number
-    const { data: seqData } = await supabase.rpc('get_next_demanda_number', {
-      p_gabinete_id: params.gabineteId,
-    });
-    const nextNumber = seqData || 1;
+    // 2 & 3. Insert demanda — query MAX directly to avoid race conditions
+    // Retries up to 5x in case of concurrent inserts hitting the unique constraint.
+    let nextNumber = 0;
+    let demandaId = '';
+    let dataCriacao = '';
+    let lastError: string | null = null;
 
-    // 3. Create demanda — using .select() to get the ID back
-    const { data: demanda, error: demandaError } = await supabase
-      .from('demandas')
-      .insert({
-        numero_sequencial: nextNumber,
-        gabinete_id: params.gabineteId,
-        assessor_id: params.assessorId,
-        cidadao_id: cidadao.id,
-        categoria_id: params.categoriaId,
-        encaminhado_para: params.encaminhadoPara,
-        descricao: params.descricao,
-        providencias_tomadas: params.providencias,
-        foto_url: params.fotoUrl,
-        status: 'em_aberto',
-      })
-      .select('id, data_criacao')
-      .single();
+    for (let attempt = 0; attempt < 5; attempt++) {
+      // Query the current max directly from the table (no RPC needed)
+      const { data: maxRow } = await supabase
+        .from('demandas')
+        .select('numero_sequencial')
+        .eq('gabinete_id', params.gabineteId)
+        .order('numero_sequencial', { ascending: false })
+        .limit(1)
+        .single();
 
-    if (demandaError || !demanda) {
+      nextNumber = ((maxRow?.numero_sequencial ?? 0) + 1) + attempt;
+
+      const { data: d, error: e } = await supabase
+        .from('demandas')
+        .insert({
+          numero_sequencial: nextNumber,
+          gabinete_id: params.gabineteId,
+          assessor_id: params.assessorId,
+          cidadao_id: cidadao.id,
+          categoria_id: params.categoriaId,
+          encaminhado_para: params.encaminhadoPara,
+          descricao: params.descricao,
+          providencias_tomadas: params.providencias,
+          foto_url: params.fotoUrl,
+          status: 'em_aberto',
+        })
+        .select('id, data_criacao, numero_sequencial')
+        .single();
+
+      if (!e && d) {
+        demandaId = d.id;
+        dataCriacao = d.data_criacao;
+        nextNumber = d.numero_sequencial;
+        break;
+      }
+
+      if (e?.message?.includes('unique') || e?.message?.includes('duplicate')) {
+        lastError = e.message;
+        continue; // retry with incremented number
+      }
+
+      // Non-conflict error → fail immediately
       return {
         success: false,
-        error: `Erro ao salvar demanda: ${demandaError?.message || 'Desconhecido'}`,
+        error: `Erro ao salvar demanda: ${e?.message || 'Desconhecido'}`,
       };
     }
 
-    // 4. Create initial status history — with the CORRECT demanda_id
+    if (!demandaId) {
+      return {
+        success: false,
+        error: `Erro ao salvar demanda: conflito de número sequencial após 5 tentativas. (${lastError})`,
+      };
+    }
+
+    // 4. Create initial status history
     await supabase.from('historico_status').insert({
-      demanda_id: demanda.id,
+      demanda_id: demandaId,
       status_anterior: null,
       status_novo: 'em_aberto',
       alterado_por: params.assessorId,
@@ -400,8 +431,8 @@ export async function createDemanda(params: {
     // 5. Generate PDF + DOCX + send email (async, non-blocking)
     // This runs in the background so the assessor gets immediate feedback
     generateDocumentsAndNotify({
-      demandaId: demanda.id,
-      dataCriacao: demanda.data_criacao,
+      demandaId: demandaId,
+      dataCriacao: dataCriacao,
       gabineteId: params.gabineteId,
       assessorId: params.assessorId,
       numeroSequencial: nextNumber,
@@ -418,7 +449,7 @@ export async function createDemanda(params: {
 
     return {
       success: true,
-      demandaId: demanda.id,
+      demandaId: demandaId,
       numeroSequencial: nextNumber,
     };
   } catch (err) {
@@ -640,6 +671,9 @@ Demanda nº {{numero_demanda}} — {{data}}`;
   }
 
   // --- Send email ---
+  // Desativado conforme solicitação do usuário.
+  // O assessor agora copia a minuta diretamente na tela de gestão de demandas.
+  /*
   const emailTo = parametros?.email_minuta || gabinete.email_gabinete;
   if (emailTo) {
     try {
@@ -665,6 +699,7 @@ Demanda nº {{numero_demanda}} — {{data}}`;
       console.error('Erro ao enviar e-mail:', err);
     }
   }
+  */
 }
 
 interface CreateGabineteResult {

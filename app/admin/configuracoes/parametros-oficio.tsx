@@ -68,9 +68,6 @@ export default function ParametrosOficioSection({ gabineteId }: ParametrosOficio
   const [showPreview, setShowPreview] = useState(false);
 
   // Form fields
-  const [emailMinuta, setEmailMinuta] = useState('');
-  const [emailsCopia, setEmailsCopia] = useState<string[]>([]);
-  const [newEmailCopia, setNewEmailCopia] = useState('');
   const [nomeVereadorOficio, setNomeVereadorOficio] = useState('');
   const [cargoOficio, setCargoOficio] = useState('Vereador');
   const [orgaos, setOrgaos] = useState<OrgaoPrefeitura[]>([]);
@@ -89,8 +86,6 @@ export default function ParametrosOficioSection({ gabineteId }: ParametrosOficio
         .single();
 
       if (data) {
-        setEmailMinuta(data.email_minuta || '');
-        setEmailsCopia(data.emails_copia || []);
         setNomeVereadorOficio(data.nome_vereador_oficio || '');
         setCargoOficio(data.cargo_oficio || 'Vereador');
         setOrgaos(data.orgaos_prefeitura || []);
@@ -106,18 +101,6 @@ export default function ParametrosOficioSection({ gabineteId }: ParametrosOficio
   useEffect(() => {
     if (gabineteId) loadParametros();
   }, [gabineteId, loadParametros]);
-
-  const addEmailCopia = () => {
-    const email = newEmailCopia.trim();
-    if (email && !emailsCopia.includes(email)) {
-      setEmailsCopia([...emailsCopia, email]);
-      setNewEmailCopia('');
-    }
-  };
-
-  const removeEmailCopia = (email: string) => {
-    setEmailsCopia(emailsCopia.filter((e) => e !== email));
-  };
 
   const addOrgao = () => {
     const nome = newOrgaoNome.trim();
@@ -141,8 +124,8 @@ export default function ParametrosOficioSection({ gabineteId }: ParametrosOficio
     try {
       const result = await saveParametrosOficio({
         gabineteId,
-        emailMinuta: emailMinuta.trim() || null,
-        emailsCopia: emailsCopia.filter(Boolean),
+        emailMinuta: null,
+        emailsCopia: [],
         nomeVereadorOficio: nomeVereadorOficio.trim() || null,
         cargoOficio,
         orgaosPrefeitura: orgaos,
@@ -197,85 +180,8 @@ export default function ParametrosOficioSection({ gabineteId }: ParametrosOficio
           Parâmetros do Ofício
         </h2>
         <p className="mt-1 text-sm" style={{ color: '#64748B' }}>
-          Configure os dados usados para gerar automaticamente a minuta de ofício (.docx) que será enviada por e-mail 
-          quando um assessor registrar uma demanda. Alterações aqui só afetam <strong>novas demandas</strong> — demandas 
-          já registradas mantêm os dados originais.
+          Configure o modelo de texto padrão e as informações do remetente para a geração automática da minuta de ofício
         </p>
-      </div>
-
-      {/* E-mail da Minuta */}
-      <div className="dp-card p-6 animate-fade-in-up">
-        <h3 className="text-base font-semibold mb-4 flex items-center gap-2" style={{ color: '#0F172A' }}>
-          <Mail className="w-4 h-4" style={{ color: '#64748B' }} />
-          Destinatários do E-mail
-        </h3>
-
-        <div className="space-y-4">
-          <div>
-            <label htmlFor="param-email-minuta" className="dp-label">
-              E-mail principal (quem recebe a minuta)
-            </label>
-            <input
-              id="param-email-minuta"
-              type="email"
-              value={emailMinuta}
-              onChange={(e) => setEmailMinuta(e.target.value)}
-              className="dp-input"
-              placeholder="assessora@gabinete.com.br"
-            />
-            <p className="text-xs mt-1" style={{ color: '#94A3B8' }}>
-              Se vazio, será usado o e-mail geral do gabinete configurado acima.
-            </p>
-          </div>
-
-          {/* CC emails */}
-          <div>
-            <label className="dp-label">E-mails em cópia (CC)</label>
-            <div className="flex gap-2">
-              <input
-                type="email"
-                value={newEmailCopia}
-                onChange={(e) => setNewEmailCopia(e.target.value)}
-                className="dp-input flex-1"
-                placeholder="copia@gabinete.com.br"
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    addEmailCopia();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                onClick={addEmailCopia}
-                className="dp-btn dp-btn-secondary"
-                disabled={!newEmailCopia.trim()}
-              >
-                <Plus className="w-4 h-4" />
-              </button>
-            </div>
-            {emailsCopia.length > 0 && (
-              <div className="flex flex-wrap gap-2 mt-2">
-                {emailsCopia.map((email) => (
-                  <span
-                    key={email}
-                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-medium"
-                    style={{ background: '#EFF6FF', color: '#1D4ED8' }}
-                  >
-                    {email}
-                    <button
-                      type="button"
-                      onClick={() => removeEmailCopia(email)}
-                      className="hover:text-red-600 transition-colors"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Dados do Remetente */}

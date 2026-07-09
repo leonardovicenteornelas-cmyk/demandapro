@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, Suspense } from 'react';
+import { useState, useRef, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import { FileText, Eye, EyeOff, Loader2, KeyRound, X, CheckCircle } from 'lucide-react';
@@ -13,6 +13,8 @@ function LoginForm() {
   const supabase = useSupabase();
 
   const [email, setEmail] = useState('');
+  // Armazena o e-mail computado (CPF → email) apenas para uso interno no Supabase
+  const computedLoginEmail = useRef('');
   const [senha, setSenha] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
@@ -39,38 +41,47 @@ function LoginForm() {
     e.preventDefault();
     setErrorMsg('');
 
-    let loginEmail = email.trim();
-    if (!loginEmail) {
+    const inputValue = email.trim();
+    if (!inputValue) {
       setErrorMsg('Digite seu CPF ou E-mail.');
       return;
     }
 
-    if (loginEmail.includes('@')) {
-      if (!loginEmail.includes('.')) {
+    let loginEmail: string;
+
+    if (inputValue.includes('@')) {
+      // Fluxo e-mail
+      if (!inputValue.includes('.')) {
         setErrorMsg('E-mail inválido.');
         return;
       }
+      loginEmail = inputValue.toLowerCase();
     } else {
-      const cpfDigits = loginEmail.replace(/\D/g, '');
+      // Fluxo CPF — busca o e-mail real via função pública do banco
+      const cpfDigits = inputValue.replace(/\D/g, '');
       if (cpfDigits.length !== 11) {
-        setErrorMsg('CPF inválido. Digite os 11 dígitos ou um e-mail.');
+        setErrorMsg('CPF inválido. Digite os 11 dígitos.');
         return;
       }
-      loginEmail = `${cpfDigits}@demandapro.com.br`;
+
+      // Usa RPC com SECURITY DEFINER (funciona sem autenticação)
+      const { data: emailFound } = await supabase.rpc('get_email_by_cpf', { p_cpf: cpfDigits });
+      loginEmail = emailFound || `${cpfDigits}@demandapro.com.br`;
     }
 
-    setEmail(loginEmail);
+    // Armazena o e-mail computado para uso no re-login interno
+    computedLoginEmail.current = loginEmail;
 
     setLoading(true);
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email: loginEmail.toLowerCase(),
+        email: loginEmail,
         password: senha,
       });
 
       if (error) {
-        setErrorMsg('E-mail, CPF ou senha incorretos.');
+        setErrorMsg('CPF/E-mail ou senha incorretos.');
         setLoading(false);
         return;
       }
@@ -202,9 +213,9 @@ function LoginForm() {
       const { data: { user }, error: userError } = await supabase.auth.getUser();
       if (userError || !user) {
         // Se a sessão expirou, tenta re-logar se tiver e-mail e senha
-        if (email && (novaSenha || senha)) {
+        if (computedLoginEmail.current && (novaSenha || senha)) {
           const { error: reloginError } = await supabase.auth.signInWithPassword({
-            email: email.trim().toLowerCase(),
+            email: computedLoginEmail.current,
             password: novaSenha || senha,
           });
 
@@ -516,9 +527,27 @@ function LoginForm() {
                     type="text"
                     placeholder="000.000.000-00 ou seu e-mail"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      // Se o campo não contém '@' e começa com dígito → aplica máscara de CPF
+                      if (!val.includes('@') && /^\d/.test(val)) {
+                        const digits = val.replace(/\D/g, '').slice(0, 11);
+                        let masked = digits;
+                        if (digits.length > 9) {
+                          masked = `${digits.slice(0,3)}.${digits.slice(3,6)}.${digits.slice(6,9)}-${digits.slice(9)}`;
+                        } else if (digits.length > 6) {
+                          masked = `${digits.slice(0,3)}.${digits.slice(3,6)}.${digits.slice(6)}`;
+                        } else if (digits.length > 3) {
+                          masked = `${digits.slice(0,3)}.${digits.slice(3)}`;
+                        }
+                        setEmail(masked);
+                      } else {
+                        setEmail(val);
+                      }
+                    }}
                     className="dp-input"
                     autoComplete="username"
+                    inputMode="text"
                     disabled={loading}
                     required
                   />

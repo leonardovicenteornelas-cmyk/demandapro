@@ -568,14 +568,28 @@ export default function AdminDashboardPage() {
       {/* Seção de Produtividade dos Assessores */}
       {(userRole === 'admin_principal' || userRole === 'admin_gestor') && (
         <div className="dp-card p-6 animate-fade-in-up stagger-4">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-base font-semibold flex items-center gap-2" style={{ color: '#0F172A' }}>
-              <Award className="w-5 h-5 text-amber-500" />
-              Produtividade dos Assessores
-            </h2>
-            <span className="text-xs" style={{ color: '#64748B' }}>
-              Ordenado por total de demandas
-            </span>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
+            <div>
+              <h2 className="text-base font-bold flex items-center gap-2" style={{ color: '#0F172A' }}>
+                <Award className="w-5 h-5 text-amber-500" />
+                Desempenho e Produtividade da Equipe
+              </h2>
+              <p className="text-xs mt-1" style={{ color: '#64748B' }}>
+                Métricas comparativas com base na média de produção do gabinete.
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-xs font-medium">
+              <span className="flex items-center gap-1.5" style={{ color: '#64748B' }}>
+                Média do Gabinete: <strong style={{ color: '#0F172A' }}>
+                  {(() => {
+                    const validAssessors = assessorProd.filter(a => a.total > 0);
+                    if (validAssessors.length === 0) return 0;
+                    const sum = validAssessors.reduce((acc, curr) => acc + curr.total, 0);
+                    return (sum / validAssessors.length).toFixed(1);
+                  })()}
+                </strong> demandas
+              </span>
+            </div>
           </div>
 
           {assessorProd.length === 0 ? (
@@ -584,80 +598,97 @@ export default function AdminDashboardPage() {
               <p className="text-sm" style={{ color: '#94A3B8' }}>Nenhum assessor ativo no gabinete.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {assessorProd.map((ap, index) => {
-                // Estilos para posições de destaque no ranking
-                let rankBadgeBg = 'rgba(148, 163, 184, 0.1)';
-                let rankBadgeColor = '#64748B';
-                if (index === 0) {
-                  rankBadgeBg = '#FEF3C7'; // Ouro
-                  rankBadgeColor = '#D97706';
-                } else if (index === 1) {
-                  rankBadgeBg = '#F1F5F9'; // Prata
-                  rankBadgeColor = '#475569';
-                } else if (index === 2) {
-                  rankBadgeBg = '#FFEDD5'; // Bronze
-                  rankBadgeColor = '#EA580C';
-                }
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr style={{ borderBottom: '2px solid #F1F5F9' }}>
+                    <th className="pb-3 font-semibold" style={{ color: '#475569', width: '60px' }}>Rank</th>
+                    <th className="pb-3 font-semibold" style={{ color: '#475569' }}>Assessor</th>
+                    <th className="pb-3 font-semibold text-center" style={{ color: '#475569', width: '100px' }}>Demandas</th>
+                    <th className="pb-3 font-semibold hidden md:table-cell" style={{ color: '#475569', width: '220px' }}>Volume Relativo</th>
+                    <th className="pb-3 font-semibold text-center" style={{ color: '#475569', width: '120px' }}>Status Resolvido</th>
+                    <th className="pb-3 font-semibold text-right" style={{ color: '#475569', width: '150px' }}>Desempenho</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y" style={{ borderColor: '#F1F5F9' }}>
+                  {(() => {
+                    const maxTotal = Math.max(...assessorProd.map(a => a.total), 1);
+                    const validAssessors = assessorProd.filter(a => a.total > 0);
+                    const sum = validAssessors.reduce((acc, curr) => acc + curr.total, 0);
+                    const avg = validAssessors.length > 0 ? sum / validAssessors.length : 0;
 
-                return (
-                  <div
-                    key={ap.id}
-                    className="p-4 rounded-xl border relative overflow-hidden transition-all hover:shadow-md hover:scale-[1.01]"
-                    style={{ borderColor: '#E2E8F0', background: 'white' }}
-                  >
-                    {/* Medalha / Posição do Ranking */}
-                    <div
-                      className="absolute top-4 right-4 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
-                      style={{ background: rankBadgeBg, color: rankBadgeColor }}
-                    >
-                      #{index + 1}
-                    </div>
+                    return assessorProd.map((ap, index) => {
+                      // Estilos do ranking
+                      let rankBadgeStyle = { background: '#F1F5F9', color: '#64748B' };
+                      if (index === 0) rankBadgeStyle = { background: '#FEF3C7', color: '#D97706' }; // Ouro
+                      else if (index === 1) rankBadgeStyle = { background: '#E2E8F0', color: '#475569' }; // Prata
+                      else if (index === 2) rankBadgeStyle = { background: '#FFEDD5', color: '#EA580C' }; // Bronze
 
-                    <div className="pr-8">
-                      <p className="font-semibold text-sm truncate" style={{ color: '#0F172A' }}>
-                        {ap.nome}
-                      </p>
-                      <p className="text-xs capitalize" style={{ color: '#94A3B8' }}>
-                        {ap.role === 'admin_gestor' ? 'Administrador Interno' : 'Assessor'}
-                      </p>
-                    </div>
+                      // Determinar nível de performance
+                      let perfLabel = 'Na Média';
+                      let perfBg = '#FEF3C7';
+                      let perfColor = '#D97706';
 
-                    {/* Resumo de Contadores */}
-                    <div className="grid grid-cols-3 gap-2 my-4 text-center">
-                      <div className="p-2 rounded-lg" style={{ background: '#F8FAFC' }}>
-                        <p className="text-[10px] font-medium" style={{ color: '#64748B' }}>Total</p>
-                        <p className="text-sm font-bold" style={{ color: '#0F172A' }}>{ap.total}</p>
-                      </div>
-                      <div className="p-2 rounded-lg" style={{ background: '#DBEAFE' }}>
-                        <p className="text-[10px] font-medium" style={{ color: '#1D4ED8' }}>Andamento</p>
-                        <p className="text-sm font-bold" style={{ color: '#1D4ED8' }}>{ap.emAndamento}</p>
-                      </div>
-                      <div className="p-2 rounded-lg" style={{ background: '#D1FAE5' }}>
-                        <p className="text-[10px] font-medium" style={{ color: '#047857' }}>Concluídas</p>
-                        <p className="text-sm font-bold" style={{ color: '#047857' }}>{ap.concluidas}</p>
-                      </div>
-                    </div>
+                      if (ap.total === 0) {
+                        perfLabel = 'Sem atividade';
+                        perfBg = '#F1F5F9';
+                        perfColor = '#94A3B8';
+                      } else if (ap.total > avg * 1.15) {
+                        perfLabel = 'Alta Performance';
+                        perfBg = '#D1FAE5';
+                        perfColor = '#065F46';
+                      } else if (ap.total < avg * 0.8) {
+                        perfLabel = 'Abaixo da Média';
+                        perfBg = '#FEE2E2';
+                        perfColor = '#991B1B';
+                      }
 
-                    {/* Taxa de Conclusão */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-xs">
-                        <span style={{ color: '#64748B' }}>Taxa de Conclusão</span>
-                        <span className="font-semibold" style={{ color: '#0F172A' }}>{ap.taxaConclusao}%</span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: '#F1F5F9' }}>
-                        <div
-                          className="h-full rounded-full transition-all duration-500"
-                          style={{
-                            width: `${ap.taxaConclusao}%`,
-                            background: ap.taxaConclusao > 50 ? '#10B981' : '#F59E0B',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+                      // Porcentagem da barra de volume relativo
+                      const relativePct = Math.round((ap.total / maxTotal) * 100);
+
+                      return (
+                        <tr key={ap.id} className="hover:bg-slate-50/50 transition-colors">
+                          <td className="py-4">
+                            <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold" style={rankBadgeStyle}>
+                              {index + 1}
+                            </span>
+                          </td>
+                          <td className="py-4 font-medium" style={{ color: '#0F172A' }}>
+                            <div className="flex flex-col">
+                              <span>{ap.nome}</span>
+                              <span className="text-[10px] font-normal text-slate-400 capitalize">
+                                {ap.role === 'admin_gestor' ? 'Administrador Interno' : 'Assessor de Campo'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-4 text-center font-semibold" style={{ color: '#1E293B' }}>
+                            {ap.total}
+                          </td>
+                          <td className="py-4 hidden md:table-cell">
+                            <div className="flex items-center gap-2">
+                              <div className="h-2 w-32 rounded-full overflow-hidden" style={{ background: '#F1F5F9' }}>
+                                <div className="h-full rounded-full" style={{ width: `${relativePct}%`, background: 'linear-gradient(90deg, #3B82F6, #1D4ED8)' }} />
+                              </div>
+                              <span className="text-xs text-slate-400 font-mono">{relativePct}%</span>
+                            </div>
+                          </td>
+                          <td className="py-4">
+                            <div className="flex flex-col items-center justify-center text-xs">
+                              <span className="font-semibold text-emerald-600">{ap.concluidas} concluídas</span>
+                              <span className="text-[10px] text-slate-400">{ap.emAndamento} em andamento</span>
+                            </div>
+                          </td>
+                          <td className="py-4 text-right">
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium" style={{ background: perfBg, color: perfColor }}>
+                              {perfLabel}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -665,3 +696,4 @@ export default function AdminDashboardPage() {
     </div>
   );
 }
+

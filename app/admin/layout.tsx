@@ -39,7 +39,7 @@ const navItems: NavItem[] = [
   { href: '/admin/aprovacoes',   label: 'Aprovações',    icon: ShieldCheck,     roles: ['admin_principal'] },
   { href: '/admin/categorias',   label: 'Categorias',    icon: Tags,            roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
   { href: '/admin/relatorios',   label: 'Relatórios',    icon: FileText,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
-  { href: '/admin/configuracoes',label: 'Configurações', icon: Settings,        roles: ['admin_principal'] },
+  { href: '/admin/configuracoes',label: 'Configurações', icon: Settings,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
 ];
 
 export default function AdminLayout({
