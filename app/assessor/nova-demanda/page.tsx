@@ -18,6 +18,8 @@ import {
   Navigation,
   Image as ImageIcon,
   Search,
+  Mic,
+  MicOff,
 } from 'lucide-react';
 import Link from 'next/link';
 import type { CategoriaDemanda } from '@/lib/types';
@@ -71,7 +73,68 @@ export default function NovaDemandaPage() {
   const [locationChoice, setLocationChoice] = useState<'current' | 'none' | null>(null);
   const [locationAddress, setLocationAddress] = useState('');
 
+  // Speech Recognition state
+  const [isListening, setIsListening] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [recognitionInstance, setRecognitionInstance] = useState<any>(null);
+
   const supabase = useSupabase();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const SpeechRecognition =
+        (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        setSpeechSupported(true);
+        const rec = new SpeechRecognition();
+        rec.continuous = true;
+        rec.interimResults = false;
+        rec.lang = 'pt-BR';
+
+        rec.onresult = (event: any) => {
+          let currentText = '';
+          for (let i = event.resultIndex; i < event.results.length; ++i) {
+            if (event.results[i].isFinal) {
+              currentText += event.results[i][0].transcript;
+            }
+          }
+          if (currentText) {
+            setDescricao(prev => {
+              const prevClean = prev.trim();
+              return prevClean ? `${prevClean} ${currentText.trim()}` : currentText.trim();
+            });
+          }
+        };
+
+        rec.onerror = (event: any) => {
+          console.error('Speech recognition error:', event.error);
+          setIsListening(false);
+        };
+
+        rec.onend = () => {
+          setIsListening(false);
+        };
+
+        setRecognitionInstance(rec);
+      }
+    }
+  }, []);
+
+  const handleMicClick = () => {
+    if (!recognitionInstance) return;
+
+    if (isListening) {
+      recognitionInstance.stop();
+      setIsListening(false);
+    } else {
+      try {
+        recognitionInstance.start();
+        setIsListening(true);
+      } catch (err) {
+        console.error('Failed to start microphone:', err);
+      }
+    }
+  };
 
   const loadCategorias = useCallback(async () => {
     try {
@@ -787,26 +850,37 @@ export default function NovaDemandaPage() {
               </div>
 
               <div>
-                <label htmlFor="dem-encaminhado" className="dp-label">
-                  Encaminhado para
-                </label>
-                <input
-                  id="dem-encaminhado"
-                  type="text"
-                  value={encaminhadoPara}
-                  onChange={(e) => setEncaminhadoPara(e.target.value)}
-                  className="dp-input"
-                  placeholder="Ex: SUDECAP, SLU, CEMIG"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="dem-descricao"
-                  className="dp-label dp-label-required"
-                >
-                  Descrição / Solicitação
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="dem-descricao"
+                    className="dp-label dp-label-required mb-0"
+                  >
+                    Descrição / Solicitação
+                  </label>
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={handleMicClick}
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
+                        isListening
+                          ? 'bg-red-500 text-white animate-pulse'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {isListening ? (
+                        <>
+                          <MicOff className="w-3.5 h-3.5" />
+                          <span>Ouvindo...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>Gravar Áudio</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
                 <textarea
                   id="dem-descricao"
                   value={descricao}

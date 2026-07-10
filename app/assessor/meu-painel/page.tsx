@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
@@ -24,21 +24,14 @@ import {
 } from 'lucide-react';
 import { DEMANDA_STATUS_CONFIG, type DemandaStatus } from '@/lib/types';
 
-interface MinhasStat {
-  emAberto: number;
-  emAndamento: number;
-  concluidas: number;
-  arquivadas: number;
-  totalMes: number;
-}
+// ─── Types ─────────────────────────────────────────────────────────────────────
 
-interface GabineteConsolidado {
-  total: number;
+interface StatBlock {
   emAberto: number;
   emAndamento: number;
   concluidas: number;
   arquivadas: number;
-  totalMes: number;
+  totalPeriodo: number;
 }
 
 interface DemandaItem {
@@ -52,34 +45,137 @@ interface DemandaItem {
   cidadao: { nome: string; bairro: string } | null;
 }
 
-interface CategoriaCount {
-  nome: string;
-  count: number;
-}
+interface CategoriaCount { nome: string; count: number; }
+interface CategoriaItem { id: string; nome: string; }
 
-interface CategoriaItem {
-  id: string;
-  nome: string;
-}
+type DrillCardType = 'em_aberto' | 'em_andamento' | 'concluidas' | 'arquivadas' | 'total_periodo';
+type PeriodoKey = 'mes' | 'trimestre' | 'semestre' | 'ano';
 
-type DrillCardType = 'em_aberto' | 'em_andamento' | 'concluidas' | 'arquivadas' | 'total_mes';
+const PERIODO_LABELS: Record<PeriodoKey, string> = {
+  mes: 'Mês Atual',
+  trimestre: 'Trimestre',
+  semestre: 'Semestre',
+  ano: 'Ano Atual',
+};
 
 const PER_PAGE = 15;
+
+// ─── Date helpers ───────────────────────────────────────────────────────────────
+
+function getPeriodoRange(periodo: PeriodoKey): { inicio: string; fim: string } {
+  const now = new Date();
+  if (periodo === 'mes') {
+    return {
+      inicio: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
+      fim: new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59).toISOString(),
+    };
+  }
+  if (periodo === 'trimestre') {
+    const trimStart = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    return {
+      inicio: trimStart.toISOString(),
+      fim: now.toISOString(),
+    };
+  }
+  if (periodo === 'semestre') {
+    const semStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    return {
+      inicio: semStart.toISOString(),
+      fim: now.toISOString(),
+    };
+  }
+  // ano
+  return {
+    inicio: new Date(now.getFullYear(), 0, 1).toISOString(),
+    fim: new Date(now.getFullYear(), 11, 31, 23, 59, 59).toISOString(),
+  };
+}
+
+function getPeriodoLabel(periodo: PeriodoKey): string {
+  const now = new Date();
+  if (periodo === 'mes') {
+    return now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+  }
+  if (periodo === 'trimestre') {
+    const start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    const startLabel = start.toLocaleDateString('pt-BR', { month: 'short' });
+    const endLabel = now.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
+    return `${startLabel} – ${endLabel}`;
+  }
+  if (periodo === 'semestre') {
+    const start = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const startLabel = start.toLocaleDateString('pt-BR', { month: 'short' });
+    const endLabel = now.toLocaleDateString('pt-BR', { month: 'short', year: 'numeric' });
+    return `${startLabel} – ${endLabel}`;
+  }
+  // ano
+  return now.toLocaleDateString('pt-BR', { year: 'numeric' });
+}
+
+// ─── Stat aggregator ────────────────────────────────────────────────────────────
+
+function calcStats(
+  rows: { status: string; data_criacao: string }[],
+  inicio: string,
+  fim: string
+): StatBlock {
+  return {
+    emAberto: rows.filter(d => d.status === 'em_aberto').length,
+    emAndamento: rows.filter(d => ['encaminhado_prefeitura', 'em_andamento'].includes(d.status)).length,
+    concluidas: rows.filter(d => d.status === 'concluido').length,
+    arquivadas: rows.filter(d => d.status === 'arquivado').length,
+    totalPeriodo: rows.filter(d => d.data_criacao >= inicio && d.data_criacao <= fim).length,
+  };
+}
+
+// ─── Segment Tab ───────────────────────────────────────────────────────────────
+
+function PeriodoTab({
+  value,
+  current,
+  onChange,
+}: {
+  value: PeriodoKey;
+  current: PeriodoKey;
+  onChange: (v: PeriodoKey) => void;
+}) {
+  const active = value === current;
+  return (
+    <button
+      onClick={() => onChange(value)}
+      className="px-3 py-1.5 text-xs font-semibold rounded-lg transition-all duration-200"
+      style={{
+        background: active ? 'var(--gabinete-primary, #1A3C6B)' : 'transparent',
+        color: active ? '#FFFFFF' : '#64748B',
+        boxShadow: active ? '0 1px 4px rgba(0,0,0,0.15)' : 'none',
+      }}
+    >
+      {PERIODO_LABELS[value]}
+    </button>
+  );
+}
+
+// ─── Main Component ────────────────────────────────────────────────────────────
 
 export default function MeuPainelPage() {
   const supabase = useSupabase();
 
   const [userId, setUserId] = useState<string | null>(null);
+  const [gabineteId, setGabineteId] = useState<string | null>(null);
   const [nomeAssessor, setNomeAssessor] = useState('');
   const [isInterno, setIsInterno] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const [minhasStat, setMinhasStat] = useState<MinhasStat>({
-    emAberto: 0, emAndamento: 0, concluidas: 0, arquivadas: 0, totalMes: 0,
-  });
-  const [gabConsolidado, setGabConsolidado] = useState<GabineteConsolidado>({
-    total: 0, emAberto: 0, emAndamento: 0, concluidas: 0, arquivadas: 0, totalMes: 0,
-  });
+  // Periodo selector
+  const [periodo, setPeriodo] = useState<PeriodoKey>('mes');
+
+  // All-time raw data for current user
+  const [minhasRaw, setMinhasRaw] = useState<{ status: string; data_criacao: string }[]>([]);
+  // All-time raw data for gabinete (fetched via API to bypass RLS)
+  const [gabRaw, setGabRaw] = useState<{ status: string; data_criacao: string }[]>([]);
+  const [gabLoading, setGabLoading] = useState(false);
+  const [gabError, setGabError] = useState(false);
+
   const [porCategoria, setPorCategoria] = useState<CategoriaCount[]>([]);
 
   const [activeCard, setActiveCard] = useState<DrillCardType | null>(null);
@@ -99,6 +195,8 @@ export default function MeuPainelPage() {
   const [filterSearch, setFilterSearch] = useState('');
   const [categorias, setCategorias] = useState<CategoriaItem[]>([]);
 
+  // ── Load stats ──────────────────────────────────────────────────────────────
+
   const loadStats = useCallback(async () => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -113,42 +211,19 @@ export default function MeuPainelPage() {
       if (!userData?.gabinete_id) return;
 
       setUserId(user.id);
+      setGabineteId(userData.gabinete_id);
       setNomeAssessor(userData.nome);
       setIsInterno(userData.pode_registrar_demandas ?? false);
-      const gid = userData.gabinete_id;
 
-      const now = new Date();
-      const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-
+      // Minhas demandas — RLS permite ver as próprias
       const { data: minhas } = await supabase
         .from('demandas')
         .select('status, data_criacao')
         .eq('assessor_id', user.id);
 
-      const md = minhas || [];
-      setMinhasStat({
-        emAberto: md.filter(d => d.status === 'em_aberto').length,
-        emAndamento: md.filter(d => ['encaminhado_prefeitura', 'em_andamento'].includes(d.status)).length,
-        concluidas: md.filter(d => d.status === 'concluido').length,
-        arquivadas: md.filter(d => d.status === 'arquivado').length,
-        totalMes: md.filter(d => d.data_criacao >= firstOfMonth).length,
-      });
+      setMinhasRaw(minhas || []);
 
-      const { data: todas } = await supabase
-        .from('demandas')
-        .select('status, data_criacao')
-        .eq('gabinete_id', gid);
-
-      const td = todas || [];
-      setGabConsolidado({
-        total: td.length,
-        emAberto: td.filter(d => d.status === 'em_aberto').length,
-        emAndamento: td.filter(d => ['encaminhado_prefeitura', 'em_andamento'].includes(d.status)).length,
-        concluidas: td.filter(d => d.status === 'concluido').length,
-        arquivadas: td.filter(d => d.status === 'arquivado').length,
-        totalMes: td.filter(d => d.data_criacao >= firstOfMonth).length,
-      });
-
+      // Por categoria (minhas)
       const { data: comCat } = await supabase
         .from('demandas')
         .select('categoria:categorias_demanda(nome)')
@@ -167,10 +242,11 @@ export default function MeuPainelPage() {
           .slice(0, 8)
       );
 
+      // Categorias do gabinete (para filtro)
       const { data: cats } = await supabase
         .from('categorias_demanda')
         .select('id, nome')
-        .eq('gabinete_id', gid)
+        .eq('gabinete_id', userData.gabinete_id)
         .eq('ativo', true)
         .order('nome');
       setCategorias((cats as CategoriaItem[]) || []);
@@ -183,54 +259,63 @@ export default function MeuPainelPage() {
 
   useEffect(() => { loadStats(); }, [loadStats]);
 
-  const handleCardClick = useCallback(async (cardType: DrillCardType) => {
-    if (activeCard === cardType) {
-      setActiveCard(null);
-      setDrillData([]);
-      return;
-    }
-    if (!userId) return;
+  // ── Load gabinete consolidado via API ──────────────────────────────────────
+  // RLS pode bloquear assessores de ver demandas de outros assessores.
+  // Usamos a rota /api/relatorios que tem autenticação própria.
 
-    setActiveCard(cardType);
-    setDrillLoading(true);
-
+  const loadGabineteConsolidado = useCallback(async () => {
+    if (!gabineteId) return;
+    setGabLoading(true);
+    setGabError(false);
     try {
-      let query = supabase
-        .from('demandas')
-        .select(
-          'id, numero_sequencial, status, descricao, data_criacao, encaminhado_para, categoria:categorias_demanda(nome, icone), cidadao:cidadaos(nome, bairro)'
-        )
-        .eq('assessor_id', userId)
-        .order('data_criacao', { ascending: false })
-        .limit(10);
-
-      if (cardType === 'em_aberto') {
-        query = query.eq('status', 'em_aberto');
-      } else if (cardType === 'em_andamento') {
-        query = query.in('status', ['encaminhado_prefeitura', 'em_andamento']);
-      } else if (cardType === 'concluidas') {
-        query = query.eq('status', 'concluido');
-      } else if (cardType === 'arquivadas') {
-        query = query.eq('status', 'arquivado');
-      } else if (cardType === 'total_mes') {
-        const now = new Date();
-        const firstOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-        query = query.gte('data_criacao', firstOfMonth);
+      // Busca todos os status do gabinete via API — sem filtro de data para ter o total geral
+      const res = await fetch(`/api/relatorios?mes=1&ano=2000`);
+      if (!res.ok) throw new Error('API error');
+      // A API já filtra pelo gabinete do usuário logado
+      // Vamos buscar sem filtro de data para pegar tudo
+      const res2 = await fetch(`/api/painel-gabinete`);
+      if (res2.ok) {
+        const json = await res2.json();
+        setGabRaw(json.rows || []);
+      } else {
+        // Fallback: tentar via supabase direto (pode ser bloqueado por RLS)
+        const { data } = await supabase
+          .from('demandas')
+          .select('status, data_criacao')
+          .eq('gabinete_id', gabineteId);
+        if (data) {
+          setGabRaw(data);
+        } else {
+          setGabError(true);
+        }
       }
-
-      const { data } = await query;
-      setDrillData((data as unknown as DemandaItem[]) || []);
-    } catch (err) {
-      console.error(err);
+    } catch {
+      // Fallback final: tentar via supabase direto
+      if (gabineteId) {
+        const { data } = await supabase
+          .from('demandas')
+          .select('status, data_criacao')
+          .eq('gabinete_id', gabineteId);
+        if (data && data.length > 0) {
+          setGabRaw(data);
+        } else {
+          setGabError(true);
+        }
+      }
     } finally {
-      setDrillLoading(false);
+      setGabLoading(false);
     }
-  }, [activeCard, userId, supabase]);
+  }, [gabineteId, supabase]);
+
+  useEffect(() => {
+    if (gabineteId) loadGabineteConsolidado();
+  }, [loadGabineteConsolidado, gabineteId]);
+
+  // ── Historico paginado ──────────────────────────────────────────────────────
 
   const loadHistorico = useCallback(async () => {
     if (!userId) return;
     setHistLoading(true);
-
     try {
       let query = supabase
         .from('demandas')
@@ -250,7 +335,6 @@ export default function MeuPainelPage() {
       query = query.range(from, from + PER_PAGE - 1);
 
       const { data, count } = await query;
-
       let filtered = (data as unknown as DemandaItem[]) || [];
       if (filterSearch) {
         const term = filterSearch.toLowerCase();
@@ -263,7 +347,6 @@ export default function MeuPainelPage() {
             d.categoria?.nome.toLowerCase().includes(term)
         );
       }
-
       setHistorico(filtered);
       setHistTotal(count || 0);
     } catch (err) {
@@ -277,31 +360,90 @@ export default function MeuPainelPage() {
     if (userId) loadHistorico();
   }, [loadHistorico, userId]);
 
-  const totalHistPages = Math.ceil(histTotal / PER_PAGE);
+  // ── Drill-down ao clicar no card ────────────────────────────────────────────
+
+  const handleCardClick = useCallback(async (cardType: DrillCardType) => {
+    if (activeCard === cardType) {
+      setActiveCard(null);
+      setDrillData([]);
+      return;
+    }
+    if (!userId) return;
+    setActiveCard(cardType);
+    setDrillLoading(true);
+    try {
+      const { inicio } = getPeriodoRange(periodo);
+      let query = supabase
+        .from('demandas')
+        .select(
+          'id, numero_sequencial, status, descricao, data_criacao, encaminhado_para, categoria:categorias_demanda(nome, icone), cidadao:cidadaos(nome, bairro)'
+        )
+        .eq('assessor_id', userId)
+        .order('data_criacao', { ascending: false })
+        .limit(10);
+
+      if (cardType === 'em_aberto') query = query.eq('status', 'em_aberto');
+      else if (cardType === 'em_andamento') query = query.in('status', ['encaminhado_prefeitura', 'em_andamento']);
+      else if (cardType === 'concluidas') query = query.eq('status', 'concluido');
+      else if (cardType === 'arquivadas') query = query.eq('status', 'arquivado');
+      else if (cardType === 'total_periodo') query = query.gte('data_criacao', inicio);
+
+      const { data } = await query;
+      setDrillData((data as unknown as DemandaItem[]) || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setDrillLoading(false);
+    }
+  }, [activeCard, userId, supabase, periodo]);
+
+  // Close drill when period changes
+  useEffect(() => {
+    setActiveCard(null);
+    setDrillData([]);
+  }, [periodo]);
+
+  // ── Derived stats ───────────────────────────────────────────────────────────
+
+  const { inicio, fim } = getPeriodoRange(periodo);
+  const minhasStat = calcStats(minhasRaw, inicio, fim);
+  const gabStat = calcStats(gabRaw, inicio, fim);
+
   const maxCat = Math.max(...porCategoria.map(c => c.count), 1);
   const firstName = nomeAssessor.split(' ')[0] || 'Assessor';
+  const totalHistPages = Math.ceil(histTotal / PER_PAGE);
 
   const statCards: {
     label: string; value: number; icon: typeof AlertCircle;
     color: string; bgColor: string; type: DrillCardType; desc: string;
   }[] = [
-    { label: 'Em Aberto', value: minhasStat.emAberto, icon: AlertCircle, color: '#6B7280', bgColor: '#F3F4F6', type: 'em_aberto', desc: 'Aguardando acao' },
+    { label: 'Em Aberto', value: minhasStat.emAberto, icon: AlertCircle, color: '#6B7280', bgColor: '#F3F4F6', type: 'em_aberto', desc: 'Aguardando ação' },
     { label: 'Em Andamento', value: minhasStat.emAndamento, icon: Clock, color: '#F59E0B', bgColor: '#FEF3C7', type: 'em_andamento', desc: 'Encaminhadas / em curso' },
-    { label: 'Concluidas', value: minhasStat.concluidas, icon: CheckCircle2, color: '#10B981', bgColor: '#D1FAE5', type: 'concluidas', desc: 'Com resolucao' },
-    { label: 'Arquivadas', value: minhasStat.arquivadas, icon: Archive, color: '#9CA3AF', bgColor: '#F9FAFB', type: 'arquivadas', desc: 'Sem solucao / encerradas' },
-    { label: 'Total do Mes', value: minhasStat.totalMes, icon: TrendingUp, color: '#3B82F6', bgColor: '#DBEAFE', type: 'total_mes', desc: 'Registradas este mes' },
+    { label: 'Concluídas', value: minhasStat.concluidas, icon: CheckCircle2, color: '#10B981', bgColor: '#D1FAE5', type: 'concluidas', desc: 'Com resolução' },
+    { label: 'Arquivadas', value: minhasStat.arquivadas, icon: Archive, color: '#9CA3AF', bgColor: '#F9FAFB', type: 'arquivadas', desc: 'Sem solução / encerradas' },
+    {
+      label: `Total — ${PERIODO_LABELS[periodo]}`,
+      value: minhasStat.totalPeriodo,
+      icon: TrendingUp,
+      color: '#3B82F6',
+      bgColor: '#DBEAFE',
+      type: 'total_periodo',
+      desc: getPeriodoLabel(periodo),
+    },
   ];
 
   const getDrillTitle = (t: DrillCardType) => {
     const map: Record<DrillCardType, string> = {
       em_aberto: 'Minhas Demandas Em Aberto',
       em_andamento: 'Minhas Demandas Em Andamento',
-      concluidas: 'Minhas Demandas Concluidas',
-      arquivadas: 'Minhas Demandas Arquivadas / Sem Solucao',
-      total_mes: 'Minhas Demandas do Mes',
+      concluidas: 'Minhas Demandas Concluídas',
+      arquivadas: 'Minhas Demandas Arquivadas / Sem Solução',
+      total_periodo: `Minhas Demandas — ${PERIODO_LABELS[periodo]}`,
     };
     return map[t];
   };
+
+  // ── Render ─────────────────────────────────────────────────────────────────
 
   if (loading) {
     return (
@@ -313,6 +455,7 @@ export default function MeuPainelPage() {
 
   return (
     <div className="space-y-8 pb-6">
+      {/* Header */}
       <div className="animate-fade-in pt-2">
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: '#94A3B8' }}>
           {isInterno ? 'Assessor Interno' : 'Assessor de Campo'}
@@ -321,13 +464,27 @@ export default function MeuPainelPage() {
           Meu Painel, {firstName}
         </h1>
         <p className="text-sm mt-1" style={{ color: '#64748B' }}>
-          Acompanhe seus numeros, historico e o consolidado do gabinete
+          Acompanhe seus números, histórico e o consolidado do gabinete
         </p>
       </div>
 
-      <section className="animate-fade-in-up">
-        <h2 className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: '#64748B' }}>
-          Meus Numeros
+      {/* ─── Período selector ──────────────────────────────────────────────── */}
+      <div className="animate-fade-in-up">
+        <div className="dp-card p-1.5 inline-flex gap-1 rounded-xl flex-wrap" style={{ background: '#F1F5F9' }}>
+          <PeriodoTab value="mes" current={periodo} onChange={setPeriodo} />
+          <PeriodoTab value="trimestre" current={periodo} onChange={setPeriodo} />
+          <PeriodoTab value="semestre" current={periodo} onChange={setPeriodo} />
+          <PeriodoTab value="ano" current={periodo} onChange={setPeriodo} />
+        </div>
+        <p className="text-xs mt-2 ml-1" style={{ color: '#94A3B8' }}>
+          Período: <span style={{ color: '#475569', fontWeight: 600 }}>{getPeriodoLabel(periodo)}</span>
+        </p>
+      </div>
+
+      {/* ─── Meus Números ──────────────────────────────────────────────────── */}
+      <section className="animate-fade-in-up stagger-1">
+        <h2 className="text-xs font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: '#64748B' }}>
+          <TrendingUp className="w-3.5 h-3.5" />Meus Números — {PERIODO_LABELS[periodo]}
         </h2>
         <div className="grid grid-cols-2 gap-3">
           {statCards.map((stat, idx) => (
@@ -355,6 +512,7 @@ export default function MeuPainelPage() {
           ))}
         </div>
 
+        {/* Drill-down panel */}
         {activeCard && (
           <div className="dp-card overflow-hidden mt-4 animate-fade-in" style={{ borderLeft: `4px solid ${statCards.find(s => s.type === activeCard)?.color || '#1A3C6B'}` }}>
             <div className="flex items-center justify-between p-3 border-b" style={{ borderColor: '#E2E8F0' }}>
@@ -367,7 +525,7 @@ export default function MeuPainelPage() {
               {drillLoading ? (
                 <div className="p-6 text-center"><Loader2 className="w-5 h-5 mx-auto animate-spin" style={{ color: '#94A3B8' }} /></div>
               ) : drillData.length === 0 ? (
-                <div className="p-6 text-center"><p className="text-sm" style={{ color: '#94A3B8' }}>Nenhuma demanda aqui.</p></div>
+                <div className="p-6 text-center"><p className="text-sm" style={{ color: '#94A3B8' }}>Nenhuma demanda neste período.</p></div>
               ) : (
                 <div className="divide-y" style={{ borderColor: '#F1F5F9' }}>
                   {drillData.map(d => {
@@ -385,7 +543,7 @@ export default function MeuPainelPage() {
                             </p>
                           )}
                           <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{new Date(d.data_criacao).toLocaleDateString('pt-BR')}</p>
-                          {d.encaminhado_para && (<p className="text-xs mt-0.5 font-medium" style={{ color: '#0284C7' }}>to {d.encaminhado_para}</p>)}
+                          {d.encaminhado_para && (<p className="text-xs mt-0.5 font-medium" style={{ color: '#0284C7' }}>→ {d.encaminhado_para}</p>)}
                         </div>
                         <span className="dp-badge flex-shrink-0" style={{ background: cfg.bgColor, color: cfg.textColor }}>{cfg.label}</span>
                       </div>
@@ -398,6 +556,7 @@ export default function MeuPainelPage() {
         )}
       </section>
 
+      {/* ─── Minhas Demandas por Categoria ─────────────────────────────────── */}
       {porCategoria.length > 0 && (
         <section className="animate-fade-in-up stagger-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: '#64748B' }}>
@@ -419,41 +578,107 @@ export default function MeuPainelPage() {
         </section>
       )}
 
+      {/* ─── Consolidado do Gabinete ────────────────────────────────────────── */}
       <section className="animate-fade-in-up stagger-3">
         <h2 className="text-xs font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: '#64748B' }}>
-          <Building2 className="w-3.5 h-3.5" />Consolidado do Gabinete
+          <Building2 className="w-3.5 h-3.5" />Consolidado do Gabinete — {PERIODO_LABELS[periodo]}
         </h2>
-        <div className="dp-card p-4" style={{ background: 'linear-gradient(135deg, #F8FAFC, #F0F9FF)', border: '1px solid #BFDBFE' }}>
-          <div className="flex items-center gap-2 mb-4">
-            <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#DBEAFE' }}>
-              <Users className="w-4 h-4" style={{ color: '#3B82F6' }} />
-            </div>
-            <div>
-              <p className="text-xs font-semibold" style={{ color: '#1D4ED8' }}>Visao geral - todos os assessores</p>
-              <p className="text-xs" style={{ color: '#64748B' }}>Numeros consolidados sem detalhes individuais</p>
-            </div>
+
+        {gabLoading ? (
+          <div className="dp-card p-8 flex items-center justify-center gap-2">
+            <Loader2 className="w-5 h-5 animate-spin" style={{ color: '#94A3B8' }} />
+            <span className="text-sm" style={{ color: '#94A3B8' }}>Carregando consolidado...</span>
           </div>
-          <div className="grid grid-cols-3 gap-3">
-            {[
-              { label: 'Total', value: gabConsolidado.total, color: '#0F172A' },
-              { label: 'Em Aberto', value: gabConsolidado.emAberto, color: '#6B7280' },
-              { label: 'Andamento', value: gabConsolidado.emAndamento, color: '#F59E0B' },
-              { label: 'Concluidas', value: gabConsolidado.concluidas, color: '#10B981' },
-              { label: 'Arquivadas', value: gabConsolidado.arquivadas, color: '#9CA3AF' },
-              { label: 'Mes Atual', value: gabConsolidado.totalMes, color: '#3B82F6' },
-            ].map(item => (
-              <div key={item.label} className="text-center p-2 rounded-xl" style={{ background: 'rgba(255,255,255,0.7)' }}>
-                <p className="text-xl font-bold" style={{ color: item.color }}>{item.value}</p>
-                <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{item.label}</p>
+        ) : gabError ? (
+          <div className="dp-card p-6 text-center" style={{ background: '#FFF7ED', border: '1px solid #FED7AA' }}>
+            <AlertCircle className="w-6 h-6 mx-auto mb-2" style={{ color: '#F59E0B' }} />
+            <p className="text-sm font-medium" style={{ color: '#92400E' }}>Consolidado indisponível</p>
+            <p className="text-xs mt-1" style={{ color: '#A16207' }}>
+              Seu perfil pode não ter permissão para ver dados gerais do gabinete.
+            </p>
+            <button
+              className="dp-btn dp-btn-outline dp-btn-sm mt-3 text-xs"
+              onClick={loadGabineteConsolidado}
+            >
+              Tentar novamente
+            </button>
+          </div>
+        ) : (
+          <div className="dp-card p-4" style={{ background: 'linear-gradient(135deg, #F8FAFC, #F0F9FF)', border: '1px solid #BFDBFE' }}>
+            <div className="flex items-center gap-2 mb-4">
+              <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: '#DBEAFE' }}>
+                <Users className="w-4 h-4" style={{ color: '#3B82F6' }} />
               </div>
-            ))}
+              <div>
+                <p className="text-xs font-semibold" style={{ color: '#1D4ED8' }}>Visão geral — todos os assessores</p>
+                <p className="text-xs" style={{ color: '#64748B' }}>
+                  Números consolidados · {getPeriodoLabel(periodo)}
+                  {gabRaw.length === 0 && ' · nenhum registro no período'}
+                </p>
+              </div>
+            </div>
+
+            {gabRaw.length === 0 ? (
+              <div className="text-center py-4">
+                <p className="text-sm" style={{ color: '#94A3B8' }}>Nenhuma demanda registrada no período.</p>
+              </div>
+            ) : (
+              <>
+                {/* Totais gerais do gabinete (all-time) */}
+                <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: '#64748B' }}>
+                  Total acumulado do gabinete
+                </p>
+                <div className="grid grid-cols-3 gap-2 mb-4">
+                  {[
+                    { label: 'Total', value: gabRaw.length, color: '#0F172A' },
+                    { label: 'Em Aberto', value: gabRaw.filter(d => d.status === 'em_aberto').length, color: '#6B7280' },
+                    { label: 'Concluídas', value: gabRaw.filter(d => d.status === 'concluido').length, color: '#10B981' },
+                  ].map(item => (
+                    <div key={item.label} className="text-center p-2 rounded-xl" style={{ background: 'rgba(255,255,255,0.7)' }}>
+                      <p className="text-xl font-bold" style={{ color: item.color }}>{item.value}</p>
+                      <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{item.label}</p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Período selecionado */}
+                <p className="text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: '#64748B' }}>
+                  {PERIODO_LABELS[periodo]} · {getPeriodoLabel(periodo)}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { label: 'Registradas', value: gabStat.totalPeriodo, color: '#3B82F6' },
+                    { label: 'Andamento', value: gabStat.emAndamento, color: '#F59E0B' },
+                    { label: 'Concluídas', value: gabStat.concluidas, color: '#10B981' },
+                    { label: 'Em Aberto', value: gabStat.emAberto, color: '#6B7280' },
+                    { label: 'Arquivadas', value: gabStat.arquivadas, color: '#9CA3AF' },
+                    {
+                      label: 'Taxa Res.',
+                      value: gabStat.totalPeriodo > 0
+                        ? Math.round((gabStat.concluidas / gabStat.totalPeriodo) * 100)
+                        : 0,
+                      color: '#8B5CF6',
+                      suffix: '%',
+                    },
+                  ].map(item => (
+                    <div key={item.label} className="text-center p-2 rounded-xl" style={{ background: 'rgba(255,255,255,0.85)' }}>
+                      <p className="text-xl font-bold" style={{ color: item.color }}>
+                        {item.value}{'suffix' in item ? item.suffix : ''}
+                      </p>
+                      <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>{item.label}</p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
-        </div>
+        )}
       </section>
 
+      {/* ─── Meu Histórico Completo ─────────────────────────────────────────── */}
       <section className="animate-fade-in-up stagger-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: '#64748B' }}>Meu Historico Completo</h2>
+          <h2 className="text-xs font-semibold uppercase tracking-wider" style={{ color: '#64748B' }}>Meu Histórico Completo</h2>
           <button onClick={() => setShowFilters(!showFilters)} className={`dp-btn dp-btn-sm ${showFilters ? 'dp-btn-primary' : 'dp-btn-outline'}`} style={{ fontSize: '11px' }}>
             <Filter className="w-3.5 h-3.5" />Filtros
           </button>
@@ -461,7 +686,7 @@ export default function MeuPainelPage() {
 
         <div className="relative mb-3">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4" style={{ color: '#94A3B8' }} />
-          <input type="text" placeholder="Buscar por cidadao, bairro, categoria ou numero..." value={filterSearch} onChange={e => { setFilterSearch(e.target.value); setHistPage(1); }} className="dp-input pl-10 text-sm" />
+          <input type="text" placeholder="Buscar por cidadão, bairro, categoria ou número..." value={filterSearch} onChange={e => { setFilterSearch(e.target.value); setHistPage(1); }} className="dp-input pl-10 text-sm" />
         </div>
 
         {showFilters && (
@@ -471,10 +696,10 @@ export default function MeuPainelPage() {
               <select value={filterStatus} onChange={e => { setFilterStatus(e.target.value); setHistPage(1); }} className="dp-input dp-select">
                 <option value="">Todos os status</option>
                 <option value="em_aberto">Em Aberto</option>
-                <option value="encaminhado_prefeitura">Encaminhado a Prefeitura</option>
+                <option value="encaminhado_prefeitura">Encaminhado à Prefeitura</option>
                 <option value="em_andamento">Em Andamento</option>
-                <option value="concluido">Concluido</option>
-                <option value="arquivado">Arquivado / Sem Solucao</option>
+                <option value="concluido">Concluído</option>
+                <option value="arquivado">Arquivado / Sem Solução</option>
               </select>
             </div>
             {categorias.length > 0 && (
@@ -487,11 +712,11 @@ export default function MeuPainelPage() {
               </div>
             )}
             <div>
-              <label className="dp-label flex items-center gap-1.5"><Calendar className="w-3 h-3" />Periodo</label>
+              <label className="dp-label flex items-center gap-1.5"><Calendar className="w-3 h-3" />Período</label>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <input type="date" value={filterDateStart} onChange={e => { setFilterDateStart(e.target.value); setHistPage(1); }} className="dp-input text-sm" />
-                  <span className="text-xs mt-0.5 block" style={{ color: '#94A3B8' }}>Data inicio</span>
+                  <span className="text-xs mt-0.5 block" style={{ color: '#94A3B8' }}>Data início</span>
                 </div>
                 <div>
                   <input type="date" value={filterDateEnd} onChange={e => { setFilterDateEnd(e.target.value); setHistPage(1); }} className="dp-input text-sm" />
@@ -549,7 +774,7 @@ export default function MeuPainelPage() {
               </div>
               {totalHistPages > 1 && (
                 <div className="flex items-center justify-between px-3 py-3 border-t" style={{ borderColor: '#F1F5F9' }}>
-                  <span className="text-xs" style={{ color: '#94A3B8' }}>{histTotal} demandas - Pag. {histPage}/{totalHistPages}</span>
+                  <span className="text-xs" style={{ color: '#94A3B8' }}>{histTotal} demandas - Pág. {histPage}/{totalHistPages}</span>
                   <div className="flex gap-2">
                     <button onClick={() => setHistPage(Math.max(1, histPage - 1))} disabled={histPage === 1} className="dp-btn dp-btn-outline dp-btn-sm"><ChevronLeft className="w-3.5 h-3.5" /></button>
                     <button onClick={() => setHistPage(Math.min(totalHistPages, histPage + 1))} disabled={histPage === totalHistPages} className="dp-btn dp-btn-outline dp-btn-sm"><ChevronRight className="w-3.5 h-3.5" /></button>

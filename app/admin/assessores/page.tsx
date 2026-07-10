@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import { formatCPF, formatCPFDisplay } from '@/lib/formatters';
-import { createAssessorPendente, resetUserPassword } from '@/lib/actions';
+import { createAssessorPendente, resetUserPassword, toggleUserStatus, updateUserRole } from '@/lib/actions';
 import {
   Users,
   Plus,
@@ -17,8 +17,9 @@ import {
   UserPlus,
   ShieldCheck,
   Copy,
+  Pencil,
 } from 'lucide-react';
-import { USER_ROLE_LABELS, type UserRole } from '@/lib/types';
+
 
 interface AssessorRow {
   id: string;
@@ -32,7 +33,57 @@ interface AssessorRow {
   created_at: string;
 }
 
+type AccessLevel = 'assessor_campo' | 'assessor_interno' | 'admin_gestor' | 'admin_principal';
 
+type EditFormData = {
+  accessLevel: AccessLevel;
+};
+
+interface AccessLevelConfig {
+  role: 'assessor' | 'admin_gestor' | 'admin_principal';
+  podeRegistrar: boolean;
+  perfis: string[];
+}
+
+// Mapeia accessLevel → role + podeRegistrar para salvar no banco
+const ACCESS_LEVEL_MAP: Record<AccessLevel, AccessLevelConfig> = {
+  assessor_campo:    { role: 'assessor',          podeRegistrar: false, perfis: ['assessor_ext'] },
+  assessor_interno:  { role: 'assessor',          podeRegistrar: true,  perfis: ['assessor_int'] },
+  admin_gestor:      { role: 'admin_gestor',      podeRegistrar: true,  perfis: ['assessor_int'] },
+  admin_principal:   { role: 'admin_principal',   podeRegistrar: true,  perfis: ['chefe'] },
+};
+
+
+const ACCESS_LEVEL_OPTIONS: { id: AccessLevel; label: string; desc: string; color: string; bg: string }[] = [
+  {
+    id: 'assessor_campo',
+    label: 'Assessor de Campo',
+    desc: 'Apenas registra demandas no aplicativo externo',
+    color: '#059669',
+    bg: 'rgba(16,185,129,0.08)',
+  },
+  {
+    id: 'assessor_interno',
+    label: 'Assessor — Acesso Ampliado',
+    desc: 'Registra demandas e acessa o painel interno do gabinete',
+    color: '#2563EB',
+    bg: 'rgba(59,130,246,0.08)',
+  },
+  {
+    id: 'admin_gestor',
+    label: 'Gestor',
+    desc: 'Acesso completo ao painel, exceto aprovações e configurações de chefe',
+    color: '#7C3AED',
+    bg: 'rgba(139,92,246,0.08)',
+  },
+  {
+    id: 'admin_principal',
+    label: 'Chefe de Gabinete (Interino)',
+    desc: 'Poderes completos: aprovar cadastros, gerenciar assessores',
+    color: '#D97706',
+    bg: 'rgba(245,166,35,0.08)',
+  },
+];
 
 export default function AssessoresPage() {
   const [assessores, setAssessores] = useState<AssessorRow[]>([]);
@@ -40,9 +91,15 @@ export default function AssessoresPage() {
   const [showModal, setShowModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState('');
+  const [toastError, setToastError] = useState(false);
   const [createdInfo, setCreatedInfo] = useState<{ nome: string; cpf: string; email: string; senha: string } | null>(null);
 
-  // Form
+  // Modal de edição de perfil
+  const [editingAssessor, setEditingAssessor] = useState<AssessorRow | null>(null);
+  const [editForm, setEditForm] = useState<EditFormData>({ accessLevel: 'assessor_campo' });
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Form criação
   const [nome, setNome] = useState('');
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
@@ -83,10 +140,9 @@ export default function AssessoresPage() {
     loadAssessores();
   }, [loadAssessores]);
 
-
-  // Toast helper with error/success differentiation
-  const showToast = (message: string, isError = false) => {
-    setToast(isError ? `❌ ${message}` : message);
+  const showToastMsg = (message: string, isError = false) => {
+    setToast(message);
+    setToastError(isError);
     setTimeout(() => setToast(''), isError ? 5000 : 3000);
   };
 
@@ -96,7 +152,7 @@ export default function AssessoresPage() {
 
     const cpfDigits = cpf.replace(/\D/g, '');
     if (cpfDigits.length !== 11) {
-      showToast('CPF inválido.', true);
+      showToastMsg('CPF inválido.', true);
       setSaving(false);
       return;
     }
@@ -113,7 +169,6 @@ export default function AssessoresPage() {
 
       if (!userData?.gabinete_id) throw new Error('Gabinete não encontrado');
 
-      // Create assessor with pending status — requires chief of staff approval
       const result = await createAssessorPendente({
         nome: nome.trim(),
         cpfDigits,
@@ -123,7 +178,7 @@ export default function AssessoresPage() {
       });
 
       if (!result.success) {
-        showToast(result.error || 'Erro ao criar usuário', true);
+        showToastMsg(result.error || 'Erro ao criar usuário', true);
         setSaving(false);
         return;
       }
@@ -136,29 +191,73 @@ export default function AssessoresPage() {
       });
       loadAssessores();
     } catch (err) {
-      showToast(`Erro: ${err instanceof Error ? err.message : 'Desconhecido'}`, true);
+      showToastMsg(`Erro: ${err instanceof Error ? err.message : 'Desconhecido'}`, true);
     } finally {
       setSaving(false);
     }
   };
 
+  // ── Ativar / Desativar assessor ──────────────────────────────────
   const toggleAtivo = async (assessor: AssessorRow) => {
-    await supabase
-      .from('usuarios')
-      .update({ ativo: !assessor.ativo })
-      .eq('id', assessor.id);
-    loadAssessores();
-    setToast(`${assessor.nome} ${!assessor.ativo ? 'ativado' : 'desativado'}.`);
-    setTimeout(() => setToast(''), 3000);
+    const novoAtivo = !assessor.ativo;
+    // Usa server action que atualiza ativo + status_cadastro atomicamente
+    const result = await toggleUserStatus(assessor.id, novoAtivo);
+    if (result.success) {
+      showToastMsg(`${assessor.nome} ${novoAtivo ? 'ativado' : 'desativado'}.`);
+      loadAssessores();
+    } else {
+      showToastMsg(result.error || 'Erro ao alterar status.', true);
+    }
   };
 
+  // ── Resetar senha ────────────────────────────────────────────────
   const resetPassword = async (assessor: AssessorRow) => {
     const result = await resetUserPassword(assessor.id);
     if (result.success) {
-      showToast(`Nova senha de ${assessor.nome}: ${result.newPassword}`);
+      showToastMsg(`Senha de ${assessor.nome} resetada para: ${result.newPassword}`);
     } else {
-      showToast(result.error || 'Erro ao resetar senha', true);
+      showToastMsg(result.error || 'Erro ao resetar senha', true);
     }
+  };
+
+  // ── Abrir modal de edição de perfil ─────────────────────────────
+  const openEdit = (assessor: AssessorRow) => {
+    setEditingAssessor(assessor);
+    // Deriva o accessLevel atual do assessor
+    let accessLevel: AccessLevel = 'assessor_campo';
+    if (assessor.role === 'admin_principal') {
+      accessLevel = 'admin_principal';
+    } else if (assessor.role === 'admin_gestor') {
+      accessLevel = 'admin_gestor';
+    } else if (assessor.pode_registrar_demandas) {
+      accessLevel = 'assessor_interno';
+    } else {
+      accessLevel = 'assessor_campo';
+    }
+    setEditForm({ accessLevel });
+  };
+
+  const handleEditSave = async () => {
+    if (!editingAssessor) return;
+    setEditSaving(true);
+
+    const mapped = ACCESS_LEVEL_MAP[editForm.accessLevel];
+
+    const result = await updateUserRole(
+      editingAssessor.id,
+      mapped.role,
+      mapped.podeRegistrar,
+      mapped.perfis
+    );
+
+    if (result.success) {
+      showToastMsg(`Perfil de ${editingAssessor.nome} atualizado.`);
+      setEditingAssessor(null);
+      loadAssessores();
+    } else {
+      showToastMsg(result.error || 'Erro ao atualizar perfil.', true);
+    }
+    setEditSaving(false);
   };
 
   const resetForm = () => {
@@ -167,6 +266,21 @@ export default function AssessoresPage() {
     setEmail('');
     setAssessorInterno(false);
     setCreatedInfo(null);
+  };
+
+  const getRoleBadgeStyle = (role: string) => {
+    switch (role) {
+      case 'admin_principal': return { background: 'rgba(139,92,246,0.12)', color: '#7C3AED' };
+      case 'admin_gestor':    return { background: 'rgba(59,130,246,0.12)', color: '#1D4ED8' };
+      default:                return { background: 'rgba(16,185,129,0.1)', color: '#059669' };
+    }
+  };
+
+  const getRoleLabel = (a: AssessorRow) => {
+    if (a.role === 'admin_principal') return 'Chefe de Gabinete';
+    if (a.role === 'admin_gestor') return 'Gestor';
+    if (a.pode_registrar_demandas) return 'Assessor — Acesso Ampliado';
+    return 'Assessor';
   };
 
   return (
@@ -246,8 +360,8 @@ export default function AssessoresPage() {
                       {formatCPFDisplay(a.cpf)}
                     </td>
                     <td>
-                      <span className={`dp-badge ${a.role === 'admin_gestor' ? 'dp-badge-encaminhado' : 'dp-badge-andamento'}`}>
-                        {USER_ROLE_LABELS[a.role as UserRole] ?? a.role}
+                      <span className="dp-badge" style={getRoleBadgeStyle(a.role)}>
+                        {getRoleLabel(a)}
                       </span>
                     </td>
                     <td>
@@ -259,25 +373,36 @@ export default function AssessoresPage() {
                         }`}>
                           {a.status_cadastro === 'pendente' ? 'Pendente' : a.ativo ? 'Ativo' : 'Inativo'}
                         </span>
-                        {a.pode_registrar_demandas && (
-                          <span className="dp-badge" style={{ background: 'rgba(16,185,129,0.1)', color: '#059669' }}>
-                            {a.pode_registrar_demandas ? 'Acesso Ampliado' : 'Campo'}
-                          </span>
-                        )}
                       </div>
                     </td>
                     <td>
                       <div className="flex items-center gap-1">
-                        <button onClick={() => toggleAtivo(a)}
-                          className="dp-btn dp-btn-ghost dp-btn-icon" title={a.ativo ? 'Desativar' : 'Ativar'}>
+                        {/* Editar perfil */}
+                        <button
+                          onClick={() => openEdit(a)}
+                          className="dp-btn dp-btn-ghost dp-btn-icon"
+                          title="Editar perfil"
+                        >
+                          <Pencil className="w-4 h-4" style={{ color: '#64748B' }} />
+                        </button>
+                        {/* Ativar / Desativar */}
+                        <button
+                          onClick={() => toggleAtivo(a)}
+                          className="dp-btn dp-btn-ghost dp-btn-icon"
+                          title={a.ativo ? 'Desativar' : 'Ativar'}
+                        >
                           {a.ativo ? (
                             <ToggleRight className="w-5 h-5" style={{ color: '#10B981' }} />
                           ) : (
                             <ToggleLeft className="w-5 h-5" style={{ color: '#9CA3AF' }} />
                           )}
                         </button>
-                        <button onClick={() => resetPassword(a)}
-                          className="dp-btn dp-btn-ghost dp-btn-icon" title="Resetar senha">
+                        {/* Resetar senha */}
+                        <button
+                          onClick={() => resetPassword(a)}
+                          className="dp-btn dp-btn-ghost dp-btn-icon"
+                          title="Resetar senha"
+                        >
                           <KeyRound className="w-4 h-4" style={{ color: '#64748B' }} />
                         </button>
                       </div>
@@ -290,7 +415,105 @@ export default function AssessoresPage() {
         )}
       </div>
 
-      {/* Modal */}
+      {/* ── Modal de Edição de Perfil ── */}
+      {editingAssessor && (
+        <>
+          <div className="dp-overlay" onClick={() => !editSaving && setEditingAssessor(null)} />
+          <div className="dp-modal" style={{ maxWidth: '440px' }}>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <h3 className="text-lg font-semibold" style={{ color: '#0F172A' }}>
+                  Editar Perfil
+                </h3>
+                <p className="text-sm" style={{ color: '#64748B' }}>{editingAssessor.nome}</p>
+              </div>
+              {!editSaving && (
+                <button onClick={() => setEditingAssessor(null)} className="p-1 rounded hover:bg-gray-100">
+                  <X className="w-5 h-5" style={{ color: '#64748B' }} />
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-3">
+              {/* Cards de seleção de nível de acesso */}
+              <div>
+                <label className="dp-label mb-2">Nível de acesso</label>
+                <div className="space-y-2">
+                  {ACCESS_LEVEL_OPTIONS.map((opt) => {
+                    const isSelected = editForm.accessLevel === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setEditForm({ accessLevel: opt.id })}
+                        disabled={editSaving}
+                        className="w-full text-left p-3 rounded-xl transition-all"
+                        style={{
+                          background: isSelected ? opt.bg : '#F8FAFC',
+                          border: `1.5px solid ${isSelected ? opt.color : '#E2E8F0'}`,
+                          opacity: editSaving ? 0.6 : 1,
+                        }}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div
+                            className="w-4 h-4 rounded-full flex-shrink-0 flex items-center justify-center"
+                            style={{
+                              border: `2px solid ${isSelected ? opt.color : '#CBD5E1'}`,
+                              background: isSelected ? opt.color : 'transparent',
+                            }}
+                          >
+                            {isSelected && (
+                              <div className="w-1.5 h-1.5 rounded-full bg-white" />
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-sm font-semibold" style={{ color: isSelected ? opt.color : '#0F172A' }}>
+                              {opt.label}
+                            </p>
+                            <p className="text-xs" style={{ color: '#64748B' }}>{opt.desc}</p>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Aviso especial para chefe interino */}
+              {editForm.accessLevel === 'admin_principal' && (
+                <div
+                  className="p-3 rounded-lg text-xs"
+                  style={{ background: 'rgba(245,166,35,0.08)', border: '1px solid rgba(245,166,35,0.25)', color: '#92400E' }}
+                >
+                  ⚠️ Este usuário terá os mesmos poderes que o Chefe de Gabinete, incluindo aprovar cadastros e gerenciar assessores.
+                </div>
+              )}
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingAssessor(null)}
+                  className="dp-btn dp-btn-outline flex-1"
+                  disabled={editSaving}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleEditSave}
+                  className="dp-btn dp-btn-primary flex-1"
+                  disabled={editSaving}
+                >
+                  {editSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                  Salvar
+                </button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── Modal Criar Assessor ── */}
       {showModal && (
         <>
           <div className="dp-overlay" onClick={() => { setShowModal(false); resetForm(); }} />
@@ -302,7 +525,7 @@ export default function AssessoresPage() {
                   <CheckCircle className="w-8 h-8" style={{ color: '#047857' }} />
                 </div>
                 <h3 className="text-xl font-bold mb-2" style={{ color: '#0F172A' }}>
-                  {assessorInterno ? 'Assessor Parlamentar — Acesso Ampliado' : 'Assessor Parlamentar'} criado!
+                  {assessorInterno ? 'Assessor — Acesso Ampliado' : 'Assessor'} criado!
                 </h3>
 
                 <div className="text-left space-y-3 my-6 p-4 rounded-xl" style={{ background: '#F8FAFC' }}>
@@ -315,7 +538,7 @@ export default function AssessoresPage() {
                     <p className="font-mono font-semibold" style={{ color: '#0F172A' }}>{createdInfo.cpf}</p>
                   </div>
                   <div>
-                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>E-mail (login e recuperação)</p>
+                    <p className="text-xs font-medium" style={{ color: '#64748B' }}>E-mail</p>
                     <p className="font-semibold" style={{ color: '#0F172A' }}>{createdInfo.email}</p>
                   </div>
                 </div>
@@ -413,10 +636,6 @@ export default function AssessoresPage() {
                     ⚠️ O assessor ficará <strong>aguardando sua aprovação</strong> antes de poder acessar o sistema. Você poderá aprovar em <strong>Aprovações</strong>.
                   </div>
 
-                  <p className="text-xs" style={{ color: '#94A3B8' }}>
-                    Uma senha temporária de 4 dígitos será gerada automaticamente.
-                  </p>
-
                   <div className="flex gap-3 pt-2">
                     <button type="button" onClick={() => { setShowModal(false); resetForm(); }}
                       className="dp-btn dp-btn-outline flex-1">
@@ -437,12 +656,12 @@ export default function AssessoresPage() {
       {/* Toast */}
       {toast && !createdInfo && (
         <div className="dp-toast">
-          {toast.startsWith('❌') ? (
+          {toastError ? (
             <AlertCircle className="w-5 h-5 flex-shrink-0" style={{ color: '#DC2626' }} />
           ) : (
             <CheckCircle className="w-5 h-5 flex-shrink-0" style={{ color: '#10B981' }} />
           )}
-          <span className="text-sm font-medium">{toast.replace('❌ ', '')}</span>
+          <span className="text-sm font-medium">{toast}</span>
         </div>
       )}
     </div>

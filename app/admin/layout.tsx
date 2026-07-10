@@ -31,15 +31,15 @@ type NavItem = {
 };
 
 const navItems: NavItem[] = [
-  { href: '/admin/dashboard',    label: 'Dashboard',     icon: LayoutDashboard, roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
-  { href: '/admin/gestao-demandas', label: 'Gestão de Demandas', icon: Inbox, roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
-  { href: '/admin/demandas',     label: 'Demandas',      icon: ClipboardList },
+  { href: '/admin/dashboard',    label: 'Dashboard',     icon: LayoutDashboard, roles: ['admin_principal', 'admin_gestor', 'assessor_interno', 'chefe'] },
+  { href: '/admin/gestao-demandas', label: 'Gestão de Demandas', icon: Inbox, roles: ['admin_principal', 'admin_gestor', 'assessor_interno', 'chefe'] },
+  { href: '/admin/demandas',     label: 'Histórico de Demandas', icon: ClipboardList },
   { href: '/admin/cidadaos',     label: 'Cidadãos',      icon: UserSearch },
-  { href: '/admin/assessores',   label: 'Assessores',    icon: Users,           roles: ['admin_principal', 'admin_gestor'] },
-  { href: '/admin/aprovacoes',   label: 'Aprovações',    icon: ShieldCheck,     roles: ['admin_principal'] },
-  { href: '/admin/categorias',   label: 'Categorias',    icon: Tags,            roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
-  { href: '/admin/relatorios',   label: 'Relatórios',    icon: FileText,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
-  { href: '/admin/configuracoes',label: 'Configurações', icon: Settings,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno'] },
+  { href: '/admin/assessores',   label: 'Assessores',    icon: Users,           roles: ['admin_principal', 'admin_gestor', 'chefe'] },
+  { href: '/admin/aprovacoes',   label: 'Aprovações',    icon: ShieldCheck,     roles: ['admin_principal', 'chefe'] },
+  { href: '/admin/categorias',   label: 'Categorias',    icon: Tags,            roles: ['admin_principal', 'admin_gestor', 'assessor_interno', 'chefe'] },
+  { href: '/admin/relatorios',   label: 'Relatórios',    icon: FileText,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno', 'chefe'] },
+  { href: '/admin/configuracoes',label: 'Configurações', icon: Settings,        roles: ['admin_principal', 'admin_gestor', 'assessor_interno', 'chefe'] },
 ];
 
 export default function AdminLayout({
@@ -53,6 +53,7 @@ export default function AdminLayout({
   const [hasMultiProfile, setHasMultiProfile] = useState(false);
   const [pendingCount, setPendingCount] = useState(0);
   const [userRole, setUserRole] = useState<string>('');
+  const [userPerfis, setUserPerfis] = useState<string[]>([]);
   const [podeRegistrar, setPodeRegistrar] = useState(false);
   const supabase = useSupabase();
 
@@ -62,15 +63,18 @@ export default function AdminLayout({
       if (!user) return;
       const { data: userData } = await supabase
         .from('usuarios')
-        .select('pode_registrar_demandas, gabinete_id, role')
+        .select('pode_registrar_demandas, gabinete_id, role, perfis')
         .eq('id', user.id)
         .single();
       const isMulti = userData?.role === 'admin_principal' || !!userData?.pode_registrar_demandas;
       setHasMultiProfile(isMulti);
       if (userData?.role) setUserRole(userData.role);
       if (userData?.pode_registrar_demandas !== undefined) setPodeRegistrar(userData.pode_registrar_demandas);
-      // Count pending assessors for this gabinete
-      if (userData?.gabinete_id) {
+      // Count pending assessors for this gabinete (only for admin_principal / chefe)
+      const perfisArr: string[] = Array.isArray(userData?.perfis) ? userData.perfis : [];
+      setUserPerfis(perfisArr);
+      const isChefe = userData?.role === 'admin_principal' || perfisArr.includes('chefe');
+      if (isChefe && userData?.gabinete_id) {
         const { count } = await supabase
           .from('usuarios')
           .select('id', { count: 'exact', head: true })
@@ -85,11 +89,21 @@ export default function AdminLayout({
     checkMultiProfile();
   }, [checkMultiProfile]);
 
-  // Resolve the effective role string for filtering nav items
+  // Resolve the effective role string for filtering nav items.
+  // admin_principal → mostra Aprovações diretamente via role
+  // perfis inclui 'chefe' → effectiveRole = 'chefe' (também mostra Aprovações)
   // assessor + pode_registrar_demandas = 'assessor_interno', assessor without = 'assessor_campo'
-  const effectiveRole = userRole === 'assessor'
-    ? (podeRegistrar ? 'assessor_interno' : 'assessor_campo')
-    : userRole;
+  const effectiveRole = (() => {
+    if (userRole === 'assessor') {
+      return podeRegistrar ? 'assessor_interno' : 'assessor_campo';
+    }
+    // Se a role é admin_principal mas o perfil ativo selecionado é 'chefe', prioriza 'admin_principal'
+    // (já inclui Aprovações). Se a role for outra coisa mas perfis inclui 'chefe', usa 'chefe'.
+    if (userPerfis.includes('chefe') && userRole !== 'admin_principal') {
+      return 'chefe';
+    }
+    return userRole;
+  })();
 
   const visibleNavItems = navItems.filter(item => {
     if (!item.roles) return true; // visible to all

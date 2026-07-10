@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useState, useEffect, useCallback } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
@@ -15,7 +15,9 @@ import {
   Download,
   Users,
 } from 'lucide-react';
-import { DEMANDA_STATUS_CONFIG, type DemandaStatus } from '@/lib/types';
+import { type DemandaStatus } from '@/lib/types';
+
+type ExportState = 'idle' | 'pdf' | 'excel';
 
 interface AssessorStat {
   id: string;
@@ -42,6 +44,8 @@ export default function RelatoriosAssessorPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [isInterno, setIsInterno] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [exportState, setExportState] = useState<ExportState>('idle');
+  const [exportError, setExportError] = useState<string | null>(null);
 
   // Meus dados
   const [minhasStats, setMinhasStats] = useState({
@@ -153,6 +157,64 @@ export default function RelatoriosAssessorPage() {
   }, [supabase]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // ── Export handlers ──────────────────────────────────────────────────────────
+  async function handlePDF() {
+    setExportError(null);
+    setExportState('pdf');
+    try {
+      const now = new Date();
+      const mes = now.getMonth() + 1;
+      const ano = now.getFullYear();
+      const res = await fetch(`/api/relatorios/pdf?tipo=mensal&mes=${mes}&ano=${ano}`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'Erro ao gerar PDF');
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `meu-relatorio-${mes}-${ano}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Erro ao gerar PDF');
+    } finally {
+      setExportState('idle');
+    }
+  }
+
+  async function handleExcel() {
+    setExportError(null);
+    setExportState('excel');
+    try {
+      const now = new Date();
+      const mes = now.getMonth() + 1;
+      const ano = now.getFullYear();
+      // Pass assessor_id to filter only my demands
+      const assessorParam = userId ? `&assessorId=${userId}` : '';
+      const res = await fetch(`/api/relatorios?mes=${mes}&ano=${ano}${assessorParam}`);
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        throw new Error(json.error || 'Erro ao buscar dados');
+      }
+      const { demandas } = await res.json();
+      const { gerarRelatorioExcel } = await import('@/lib/excel/gerar-relatorio-excel');
+      await gerarRelatorioExcel({
+        demandas,
+        periodo: now.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }),
+        nomeVereador: 'Meu Gabinete',
+        partido: '',
+      });
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : 'Erro ao gerar Excel');
+    } finally {
+      setExportState('idle');
+    }
+  }
 
   const maxCat = Math.max(...minhaPorCategoria.map(c => c.count), 1);
   const maxMes = Math.max(...minhaMensal.map(m => m.count), 1);
@@ -283,12 +345,61 @@ export default function RelatoriosAssessorPage() {
         </section>
       )}
 
-      {/* Coming soon */}
-      <div className="dp-card p-5 text-center animate-fade-in-up" style={{ background: '#F0F9FF', border: '1px solid #BAE6FD' }}>
-        <Download className="w-6 h-6 mx-auto mb-2" style={{ color: '#0369A1' }} />
-        <p className="text-sm font-medium" style={{ color: '#0369A1' }}>Exportacao em PDF e Excel</p>
-        <p className="text-xs mt-1" style={{ color: '#64748B' }}>Em breve disponivel apos configuracao de e-mail</p>
-      </div>
+      {/* Export section */}
+      <section className="animate-fade-in-up stagger-4">
+        <h2 className="text-xs font-semibold uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: '#64748B' }}>
+          <Download className="w-3.5 h-3.5" />Exportar Relatório
+        </h2>
+
+        {exportError && (
+          <div className="dp-card p-3 mb-3 flex items-center gap-2" style={{ background: '#FEF2F2', border: '1px solid #FECACA' }}>
+            <AlertCircle className="w-4 h-4 flex-shrink-0" style={{ color: '#EF4444' }} />
+            <p className="text-xs" style={{ color: '#B91C1C' }}>{exportError}</p>
+            <button className="ml-auto text-xs" style={{ color: '#94A3B8' }} onClick={() => setExportError(null)}>✕</button>
+          </div>
+        )}
+
+        {exportState !== 'idle' && (
+          <div className="dp-card p-3 mb-3 flex items-center gap-2" style={{ background: '#F0F9FF', border: '1px solid #BAE6FD' }}>
+            <Loader2 className="w-4 h-4 animate-spin flex-shrink-0" style={{ color: '#0369A1' }} />
+            <p className="text-xs" style={{ color: '#0369A1' }}>Gerando {exportState === 'pdf' ? 'PDF' : 'Excel'}... Aguarde.</p>
+          </div>
+        )}
+
+        <div className="dp-card p-4">
+          <p className="text-xs mb-4" style={{ color: '#64748B' }}>
+            Exporta todas as demandas do mês atual em que você é o assessor responsável.
+          </p>
+          <div className="flex gap-3">
+            <button
+              id="btn-export-pdf-assessor"
+              className="dp-btn dp-btn-primary dp-btn-sm flex-1"
+              onClick={handlePDF}
+              disabled={exportState !== 'idle'}
+            >
+              {exportState === 'pdf' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              Baixar PDF
+            </button>
+            <button
+              id="btn-export-excel-assessor"
+              className="dp-btn dp-btn-outline dp-btn-sm flex-1"
+              onClick={handleExcel}
+              disabled={exportState !== 'idle'}
+            >
+              {exportState === 'excel' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Download className="w-4 h-4" />
+              )}
+              Baixar Excel
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

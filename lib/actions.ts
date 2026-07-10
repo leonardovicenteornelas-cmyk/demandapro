@@ -6,6 +6,120 @@ import { createServiceClient } from '@/lib/supabase/server';
 // Server Actions — Operações que requerem service_role
 // ============================================
 
+// ============================================
+// Auto-Cadastro Público — sem autenticação prévia
+// ============================================
+
+interface GabineteOption {
+  id: string;
+  nome_vereador: string;
+  partido: string;
+}
+
+/**
+ * Retorna a lista de gabinetes ativos para o dropdown de auto-cadastro.
+ * Não requer autenticação.
+ */
+export async function getGabinetes(): Promise<{ data: GabineteOption[]; error?: string }> {
+  try {
+    const supabase = await createServiceClient();
+    const { data, error } = await supabase
+      .from('gabinetes')
+      .select('id, nome_vereador, partido')
+      .eq('ativo', true)
+      .order('nome_vereador');
+
+    if (error) return { data: [], error: error.message };
+    return { data: (data as GabineteOption[]) || [] };
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
+interface SelfRegisterResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Cria um auto-cadastro público com status_cadastro = 'pendente'.
+ * Não requer usuário autenticado — chamado diretamente da tela de login.
+ * O Chefe de Gabinete precisará aprovar antes do acesso ser liberado.
+ */
+export async function selfRegisterUser(params: {
+  nome: string;
+  cpfDigits: string;
+  email: string;
+  gabineteId: string;
+}): Promise<SelfRegisterResult> {
+  try {
+    const supabase = await createServiceClient();
+    const email = params.email.trim().toLowerCase();
+
+    // Verifica CPF duplicado
+    const { data: existingCpf } = await supabase
+      .from('usuarios')
+      .select('id')
+      .eq('cpf', params.cpfDigits)
+      .limit(1);
+
+    if (existingCpf && existingCpf.length > 0) {
+      return { success: false, error: 'Este CPF já está cadastrado no sistema.' };
+    }
+
+    // Verifica e-mail duplicado no auth
+    const { data: existingEmail } = await supabase
+      .from('usuarios')
+      .select('id')
+      .eq('email', email)
+      .limit(1);
+
+    if (existingEmail && existingEmail.length > 0) {
+      return { success: false, error: 'Este e-mail já está cadastrado no sistema.' };
+    }
+
+    // Cria usuário no Supabase Auth
+    const { data: authData, error: authError } = await supabase.auth.admin.createUser({
+      email,
+      password: '000000',
+      email_confirm: true,
+    });
+
+    if (authError || !authData.user) {
+      return {
+        success: false,
+        error: `Erro ao criar conta: ${authError?.message || 'Erro desconhecido'}`,
+      };
+    }
+
+    // Insere na tabela usuarios com status pendente
+    const { error: dbError } = await supabase.from('usuarios').insert({
+      id: authData.user.id,
+      nome: params.nome.trim(),
+      cpf: params.cpfDigits,
+      email,
+      role: 'assessor',
+      gabinete_id: params.gabineteId,
+      ativo: false,
+      status_cadastro: 'pendente',
+      pode_registrar_demandas: false,
+    });
+
+    if (dbError) {
+      // Rollback: remove o usuário do Auth se o insert falhar
+      await supabase.auth.admin.deleteUser(authData.user.id);
+      return { success: false, error: `Erro ao salvar cadastro: ${dbError.message}` };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: `Erro de conexão: ${err instanceof Error ? err.message : 'Desconhecido'}`,
+    };
+  }
+}
+
 interface CreateUserResult {
   success: boolean;
   userId?: string;
@@ -969,3 +1083,107 @@ export async function updateUserEmail(
     };
   }
 }
+
+// ============================================
+// Categorias de Demanda — Gerenciamento via service_role
+// (Evita falhas silenciosas de RLS no cliente)
+// ============================================
+
+interface CategoriaResult {
+  success: boolean;
+  error?: string;
+}
+
+/**
+ * Cria uma nova categoria de demanda para o gabinete.
+ * Usa service_role para evitar bloqueio de RLS no cliente.
+ */
+export async function createCategoria(params: {
+  nome: string;
+  descricao: string | null;
+  icone: string;
+  gabineteId: string;
+}): Promise<CategoriaResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase.from('categorias_demanda').insert({
+      nome: params.nome.trim(),
+      descricao: params.descricao || null,
+      icone: params.icone,
+      is_padrao: false,
+      gabinete_id: params.gabineteId,
+      ativo: true,
+    });
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
+/**
+ * Atualiza uma categoria de demanda existente.
+ * Usa service_role para evitar bloqueio de RLS no cliente.
+ */
+export async function updateCategoria(params: {
+  id: string;
+  nome: string;
+  descricao: string | null;
+  icone: string;
+}): Promise<CategoriaResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('categorias_demanda')
+      .update({ nome: params.nome.trim(), descricao: params.descricao || null, icone: params.icone })
+      .eq('id', params.id);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
+/**
+ * Ativa ou desativa uma categoria de demanda.
+ * Usa service_role para evitar bloqueio de RLS no cliente.
+ */
+export async function toggleCategoriaAtivo(
+  categoriaId: string,
+  ativo: boolean
+): Promise<CategoriaResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('categorias_demanda')
+      .update({ ativo })
+      .eq('id', categoriaId);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
+/**
+ * Exclui permanentemente uma categoria de demanda.
+ * Usa service_role para evitar bloqueio de RLS no cliente.
+ */
+export async function deleteCategoria(
+  categoriaId: string
+): Promise<CategoriaResult> {
+  try {
+    const supabase = await createServiceClient();
+    const { error } = await supabase
+      .from('categorias_demanda')
+      .delete()
+      .eq('id', categoriaId);
+    if (error) return { success: false, error: error.message };
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
+
+
