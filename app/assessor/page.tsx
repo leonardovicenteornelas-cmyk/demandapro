@@ -69,7 +69,7 @@ export default function AssessorHomePage() {
       </div>
 
       {/* Big CTA */}
-      <Link href="/assessor/nova-demanda">
+      <Link href="/assessor/nova-demanda" className="block">
         <div
           className="dp-card-interactive dp-card p-6 text-center cursor-pointer animate-fade-in-up"
           style={{

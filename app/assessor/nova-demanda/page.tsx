@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSupabase } from '@/lib/hooks/useSupabase';
 import { formatCEP, formatPhone } from '@/lib/formatters';
 import { getIconComponent } from '@/lib/icons';
@@ -77,6 +77,7 @@ export default function NovaDemandaPage() {
   const [isListening, setIsListening] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
   const [recognitionInstance, setRecognitionInstance] = useState<any>(null);
+  const listeningTargetRef = useRef<'descricao' | 'providencias' | null>(null);
 
   const supabase = useSupabase();
 
@@ -99,20 +100,30 @@ export default function NovaDemandaPage() {
             }
           }
           if (currentText) {
-            setDescricao(prev => {
-              const prevClean = prev.trim();
-              return prevClean ? `${prevClean} ${currentText.trim()}` : currentText.trim();
-            });
+            const target = listeningTargetRef.current;
+            if (target === 'descricao') {
+              setDescricao(prev => {
+                const prevClean = prev.trim();
+                return prevClean ? `${prevClean} ${currentText.trim()}` : currentText.trim();
+              });
+            } else if (target === 'providencias') {
+              setProvidencias(prev => {
+                const prevClean = prev.trim();
+                return prevClean ? `${prevClean} ${currentText.trim()}` : currentText.trim();
+              });
+            }
           }
         };
 
         rec.onerror = (event: any) => {
           console.error('Speech recognition error:', event.error);
           setIsListening(false);
+          listeningTargetRef.current = null;
         };
 
         rec.onend = () => {
           setIsListening(false);
+          listeningTargetRef.current = null;
         };
 
         setRecognitionInstance(rec);
@@ -120,14 +131,19 @@ export default function NovaDemandaPage() {
     }
   }, []);
 
-  const handleMicClick = () => {
+  const handleMicClick = (target: 'descricao' | 'providencias') => {
     if (!recognitionInstance) return;
 
-    if (isListening) {
+    if (isListening && listeningTargetRef.current === target) {
       recognitionInstance.stop();
       setIsListening(false);
+      listeningTargetRef.current = null;
     } else {
       try {
+        if (isListening) {
+          recognitionInstance.stop();
+        }
+        listeningTargetRef.current = target;
         recognitionInstance.start();
         setIsListening(true);
       } catch (err) {
@@ -860,14 +876,14 @@ export default function NovaDemandaPage() {
                   {speechSupported && (
                     <button
                       type="button"
-                      onClick={handleMicClick}
+                      onClick={() => handleMicClick('descricao')}
                       className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
-                        isListening
+                        isListening && listeningTargetRef.current === 'descricao'
                           ? 'bg-red-500 text-white animate-pulse'
                           : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                       }`}
                     >
-                      {isListening ? (
+                      {isListening && listeningTargetRef.current === 'descricao' ? (
                         <>
                           <MicOff className="w-3.5 h-3.5" />
                           <span>Ouvindo...</span>
@@ -887,15 +903,40 @@ export default function NovaDemandaPage() {
                   onChange={(e) => setDescricao(e.target.value)}
                   className="dp-input dp-mobile-text"
                   rows={4}
-                  placeholder="Descreva o problema ou solicitação do cidadão..."
+                  placeholder="Descreva o problem ou solicitação do cidadão..."
                   style={{ resize: 'vertical', minHeight: '100px' }}
                 />
               </div>
 
               <div>
-                <label htmlFor="dem-providencias" className="dp-label">
-                  Providências tomadas
-                </label>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="dem-providencias" className="dp-label mb-0">
+                    Providências tomadas
+                  </label>
+                  {speechSupported && (
+                    <button
+                      type="button"
+                      onClick={() => handleMicClick('providencias')}
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all ${
+                        isListening && listeningTargetRef.current === 'providencias'
+                          ? 'bg-red-500 text-white animate-pulse'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                      }`}
+                    >
+                      {isListening && listeningTargetRef.current === 'providencias' ? (
+                        <>
+                          <MicOff className="w-3.5 h-3.5" />
+                          <span>Ouvindo...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mic className="w-3.5 h-3.5" />
+                          <span>Gravar Áudio</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
                 <textarea
                   id="dem-providencias"
                   value={providencias}

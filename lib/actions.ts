@@ -1185,5 +1185,78 @@ export async function deleteCategoria(
   }
 }
 
+export async function updateDemandaAndCidadao(params: {
+  demandaId: string;
+  cidadaoId: string | null;
+  demandaData: {
+    descricao: string;
+    categoria_id: string;
+    providencias_tomadas: string | null;
+  };
+  cidadaoData: {
+    nome: string;
+    data_nascimento: string | null;
+    rua: string;
+    numero: string | null;
+    bairro: string;
+    cep: string | null;
+    cidade: string;
+    estado: string;
+    telefone_celular: string | null;
+    telefone_comercial: string | null;
+    email: string | null;
+    profissao: string | null;
+    indicacao: string | null;
+  } | null;
+}): Promise<{ success: boolean; error?: string }> {
+  try {
+    const supabase = await createServiceClient();
+
+    // 1. Update Demanda
+    const { error: demandaError } = await supabase
+      .from('demandas')
+      .update({
+        descricao: params.demandaData.descricao,
+        categoria_id: params.demandaData.categoria_id,
+        providencias_tomadas: params.demandaData.providencias_tomadas,
+      })
+      .eq('id', params.demandaId);
+
+    if (demandaError) {
+      return { success: false, error: `Erro ao atualizar demanda: ${demandaError.message}` };
+    }
+
+    // 2. Update Cidadao
+    if (params.cidadaoId && params.cidadaoData) {
+      const { error: cidadaoError } = await supabase
+        .from('cidadaos')
+        .update({
+          nome: params.cidadaoData.nome,
+          data_nascimento: params.cidadaoData.data_nascimento || null,
+          rua: params.cidadaoData.rua,
+          numero: params.cidadaoData.numero || null,
+          bairro: params.cidadaoData.bairro,
+          cep: params.cidadaoData.cep || null,
+          cidade: params.cidadaoData.cidade,
+          estado: params.cidadaoData.estado,
+          telefone_celular: params.cidadaoData.telefone_celular || null,
+          telefone_comercial: params.cidadaoData.telefone_comercial || null,
+          email: params.cidadaoData.email || null,
+          profissao: params.cidadaoData.profissao || null,
+          indicacao: params.cidadaoData.indicacao || null,
+        })
+        .eq('id', params.cidadaoId);
+
+      if (cidadaoError) {
+        return { success: false, error: `Erro ao atualizar cidadão: ${cidadaoError.message}` };
+      }
+    }
+
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Erro desconhecido' };
+  }
+}
+
 
 

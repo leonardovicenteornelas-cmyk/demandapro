@@ -72,6 +72,7 @@ export default function GestaoDemandasPage() {
   
   // Campos dos Modais
   const [oficioTarget, setOficioTarget] = useState('');
+  const [oficioTargetOption, setOficioTargetOption] = useState('');
   const [oficioNum, setOficioNum] = useState('');
   const [oficioObs, setOficioObs] = useState('');
   const [expandMinuta, setExpandMinuta] = useState(false);
@@ -170,7 +171,7 @@ export default function GestaoDemandasPage() {
       if (!user) throw new Error('Não autenticado');
 
       // Atualiza demanda
-      await supabase
+      const { error: updateError } = await supabase
         .from('demandas')
         .update({
           status: 'encaminhado_prefeitura',
@@ -178,15 +179,19 @@ export default function GestaoDemandasPage() {
         })
         .eq('id', selectedDemanda.id);
 
+      if (updateError) throw updateError;
+
       // Cria histórico
       const obsFinal = `Ofício: ${oficioNum.trim() || 'Não informado'}\nDestinatário: ${oficioTarget.trim()}\nObs: ${oficioObs.trim() || 'Nenhuma'}`;
-      await supabase.from('historico_status').insert({
+      const { error: insertError } = await supabase.from('historico_status').insert({
         demanda_id: selectedDemanda.id,
         status_anterior: selectedDemanda.status,
         status_novo: 'encaminhado_prefeitura',
         alterado_por: user.id,
         observacao: obsFinal,
       });
+
+      if (insertError) throw insertError;
 
       setShowOficioModal(false);
       setOficioTarget('');
@@ -286,7 +291,7 @@ Demanda nº {{numero_demanda}} — {{data}}`;
       if (!user) throw new Error('Não autenticado');
 
       // Atualiza demanda
-      await supabase
+      const { error: updateError } = await supabase
         .from('demandas')
         .update({
           status: finalizarStatus,
@@ -294,14 +299,18 @@ Demanda nº {{numero_demanda}} — {{data}}`;
         })
         .eq('id', selectedDemanda.id);
 
+      if (updateError) throw updateError;
+
       // Cria histórico
-      await supabase.from('historico_status').insert({
+      const { error: insertError } = await supabase.from('historico_status').insert({
         demanda_id: selectedDemanda.id,
         status_anterior: selectedDemanda.status,
         status_novo: finalizarStatus,
         alterado_por: user.id,
         observacao: finalizarObs.trim() || 'Finalização de demanda registrada.',
       });
+
+      if (insertError) throw insertError;
 
       setShowFinalizarModal(false);
       setFinalizarObs('');
@@ -520,7 +529,7 @@ Demanda nº {{numero_demanda}} — {{data}}`;
                     <div className="flex gap-2" onClick={(e) => e.stopPropagation()}>
                       {d.status === 'em_aberto' && (
                         <button
-                          onClick={() => { setSelectedDemanda(d); setOficioTarget(''); setOficioNum(''); setOficioObs(''); setExpandMinuta(false); setShowOficioModal(true); }}
+                          onClick={() => { setSelectedDemanda(d); setOficioTarget(''); setOficioTargetOption(''); setOficioNum(''); setOficioObs(''); setExpandMinuta(false); setShowOficioModal(true); }}
                           className="dp-btn dp-btn-primary dp-btn-sm text-xs py-1"
                         >
                           <Send className="w-3 h-3" /> Mandar Ofício
@@ -571,26 +580,51 @@ Demanda nº {{numero_demanda}} — {{data}}`;
             <div className="space-y-4">
               <div>
                 <label className="dp-label dp-label-required">Para onde está enviando?</label>
-                <input
-                  type="text"
-                  placeholder="Ex: SUDECAP, BHTrans, Regional Barreiro..."
-                  value={oficioTarget}
-                  onChange={(e) => setOficioTarget(e.target.value)}
+                <select
+                  value={oficioTargetOption}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setOficioTargetOption(val);
+                    if (val !== 'outro') {
+                      setOficioTarget(val);
+                    } else {
+                      setOficioTarget('');
+                    }
+                  }}
                   className="dp-input"
-                  list="orgao-list"
                   required
-                />
-                <datalist id="orgao-list">
-                  <option value="SUDECAP" />
-                  <option value="BHTrans" />
-                  <option value="Secretaria Municipal de Saúde" />
-                  <option value="SLU - Superintendência de Limpeza Urbana" />
-                  <option value="CEMIG" />
-                  <option value="COPASA" />
-                  <option value="Regional Centro-Sul" />
-                  <option value="Regional Barreiro" />
-                  <option value="Prefeitura Municipal de Belo Horizonte" />
-                </datalist>
+                >
+                  <option value="">Selecione um órgão...</option>
+                  <option value="SUDECAP">SUDECAP</option>
+                  <option value="BHTrans">BHTrans</option>
+                  <option value="Secretaria Municipal de Saúde">Secretaria Municipal de Saúde</option>
+                  <option value="Secretaria Municipal de Educação">Secretaria Municipal de Educação</option>
+                  <option value="SLU - Superintendência de Limpeza Urbana">SLU - Limpeza Urbana</option>
+                  <option value="CEMIG">CEMIG</option>
+                  <option value="COPASA">COPASA</option>
+                  <option value="Regional Centro-Sul">Regional Centro-Sul</option>
+                  <option value="Regional Barreiro">Regional Barreiro</option>
+                  <option value="Regional Pampulha">Regional Pampulha</option>
+                  <option value="Regional Venda Nova">Regional Venda Nova</option>
+                  <option value="Regional Nordeste">Regional Nordeste</option>
+                  <option value="Regional Noroeste">Regional Noroeste</option>
+                  <option value="Regional Norte">Regional Norte</option>
+                  <option value="Regional Oeste">Regional Oeste</option>
+                  <option value="Regional Leste">Regional Leste</option>
+                  <option value="Prefeitura Municipal de Belo Horizonte">Prefeitura Municipal</option>
+                  <option value="outro">Outro (Digitar...)</option>
+                </select>
+
+                {oficioTargetOption === 'outro' && (
+                  <input
+                    type="text"
+                    placeholder="Digite o nome do órgão ou destino..."
+                    value={oficioTarget}
+                    onChange={(e) => setOficioTarget(e.target.value)}
+                    className="dp-input mt-2"
+                    required
+                  />
+                )}
               </div>
 
               <div>
